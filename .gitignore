@@ -4,14 +4,18 @@ Thumbs.db
 .idea/
 .vscode/
 .cursor/
+.tools/
 node_modules/
 .next/
 dist/
 .env
 .env.*
+!.env.example
 server/target/
+server/data/
 *.class
 .mvn/
 admin-web/dist/
+data/
 
 docs/transcripts/*.wav

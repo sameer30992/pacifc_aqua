@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/dashboard")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
 public class DashboardController {
   private final DashboardService service;
 

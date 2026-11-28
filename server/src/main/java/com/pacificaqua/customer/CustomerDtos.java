@@ -4,6 +4,7 @@ import com.pacificaqua.domain.enums.CustomerType;
 import com.pacificaqua.domain.enums.EntityStatus;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -29,12 +30,12 @@ public final class CustomerDtos {
       BigDecimal outstanding) {}
 
   public record CustomerRequest(
-      @NotBlank String name,
-      String phone,
-      String cityArea,
+      @NotBlank @Size(max = 160) String name,
+      @Size(max = 20) String phone,
+      @Size(max = 120) String cityArea,
       @NotNull CustomerType type,
-      String cardNo,
-      String notes,
+      @Size(max = 40) String cardNo,
+      @Size(max = 500) String notes,
       Long routeHelperId,
-      String avatarPath) {}
+      @Size(max = 255) String avatarPath) {}
 }

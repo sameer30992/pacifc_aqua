@@ -34,4 +34,8 @@ public class ApiException extends RuntimeException {
   public static ApiException conflict(String message) {
     return new ApiException(HttpStatus.CONFLICT, "CONFLICT", message);
   }
+
+  public static ApiException tooManyRequests(String message) {
+    return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", message);
+  }
 }

@@ -2,7 +2,12 @@ package com.pacificaqua.common;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -10,6 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+  private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
   @ExceptionHandler(ApiException.class)
   public ResponseEntity<ApiError> handleApi(ApiException ex) {
@@ -25,9 +31,25 @@ public class ApiExceptionHandler {
     return ResponseEntity.badRequest().body(new ApiError("VALIDATION_ERROR", "Validation failed", details));
   }
 
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<ApiError> handleBadJson(HttpMessageNotReadableException ex) {
+    return ResponseEntity.badRequest().body(ApiError.of("BAD_REQUEST", "Invalid request body"));
+  }
+
+  @ExceptionHandler({AccessDeniedException.class})
+  public ResponseEntity<ApiError> handleDenied(AccessDeniedException ex) {
+    return ResponseEntity.status(403).body(ApiError.of("FORBIDDEN", "Access denied"));
+  }
+
+  @ExceptionHandler({AuthenticationException.class})
+  public ResponseEntity<ApiError> handleAuth(AuthenticationException ex) {
+    return ResponseEntity.status(401).body(ApiError.of("UNAUTHORIZED", "Login required"));
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ApiError> handleOther(Exception ex) {
+    log.error("Unhandled error", ex);
     return ResponseEntity.internalServerError()
-        .body(ApiError.of("INTERNAL_ERROR", ex.getMessage() != null ? ex.getMessage() : "Unexpected error"));
+        .body(ApiError.of("INTERNAL_ERROR", "Something went wrong"));
   }
 }

@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/plant-trips")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
 public class PlantController {
   private final PlantService service;
 

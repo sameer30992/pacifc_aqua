@@ -196,6 +196,12 @@ function openBilling(c) {
   router.push({ name: 'billing', query: { customerId: c.id } })
 }
 
+function onPhoneInput(ev) {
+  form.phone = String(ev.target.value || '')
+    .replace(/\D/g, '')
+    .slice(0, 10)
+}
+
 function onPhotoFile(e) {
   const file = e.target.files?.[0]
   if (!file) return
@@ -305,7 +311,14 @@ onBeforeUnmount(() => {
         </div>
         <div class="form-field">
           <label>Phone</label>
-          <input v-model="form.phone" type="tel" placeholder="10-digit" />
+          <input
+            :value="form.phone"
+            type="tel"
+            inputmode="numeric"
+            maxlength="10"
+            placeholder="10-digit"
+            @input="onPhoneInput"
+          />
         </div>
         <div class="form-field">
           <label>City / Area</label>

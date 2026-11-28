@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/visits")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN','HELPER')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
 public class VisitController {
   private final VisitService service;
 
@@ -38,13 +38,13 @@ public class VisitController {
   }
 
   @PostMapping("/{id}/payments")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public VisitResponse pay(@PathVariable Long id, @Valid @RequestBody PaymentRequest request) {
     return service.addPayment(id, request);
   }
 
   @PostMapping("/{id}/void")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public VisitResponse voidVisit(@PathVariable Long id, @Valid @RequestBody VoidRequest request) {
     return service.voidVisit(id, request);
   }

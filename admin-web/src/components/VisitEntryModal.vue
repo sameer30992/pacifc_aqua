@@ -32,7 +32,6 @@ const payModes = [
 
 const showPicker = ref(false)
 const pickSelected = ref(new Set())
-const paidAuto = ref(true)
 let lineUid = 0
 
 const billTotal = computed(() =>
@@ -67,33 +66,31 @@ function productIcon(p) {
   return p.imagePath.startsWith('/') ? p.imagePath : `/${p.imagePath}`
 }
 
-function syncPaidFromTotal() {
-  if (paidAuto.value) amountPaid.value = billTotal.value
-}
-
 function stepQty(line, field, delta) {
   line[field] = Math.max(0, (Number(line[field]) || 0) + delta)
-  if (field === 'qtyDiya') syncPaidFromTotal()
 }
 
 function removeLine(uid) {
   lines.value = (lines.value || []).filter((l) => l.uid !== uid)
-  syncPaidFromTotal()
 }
 
 function selectPayMode(mode) {
   paymentMode.value = mode
-  if (mode === 'CREDIT') {
-    paidAuto.value = false
-    amountPaid.value = 0
-  } else if (!amountPaid.value && paidAuto.value) {
-    amountPaid.value = billTotal.value
-  }
+  if (mode === 'CREDIT') amountPaid.value = 0
 }
 
-function onPaidInput() {
-  paidAuto.value = false
+function onPaidInput(ev) {
+  const raw = ev?.target?.value
+  if (raw === '' || raw == null) {
+    amountPaid.value = 0
+    return
+  }
+  amountPaid.value = Math.max(0, Number(raw) || 0)
 }
+
+const paidDisplay = computed(() =>
+  amountPaid.value > 0 ? amountPaid.value : '',
+)
 
 function togglePicker() {
   if (!availableProducts.value.length) return
@@ -101,12 +98,23 @@ function togglePicker() {
   if (showPicker.value) pickSelected.value = new Set()
 }
 
+/** Tap a product to add it immediately (avoids hidden “Add selected” below the fold). */
 function togglePick(id) {
   if ((lines.value || []).some((l) => l.productId === id)) return
-  const next = new Set(pickSelected.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  pickSelected.value = next
+  lines.value = [
+    ...(lines.value || []),
+    {
+      uid: `ve${++lineUid}`,
+      productId: id,
+      qtyDiya: 1,
+      qtyMila: 0,
+    },
+  ]
+  pickSelected.value = new Set(pickSelected.value).add(id)
+  if (!availableProducts.value.length) {
+    showPicker.value = false
+    pickSelected.value = new Set()
+  }
 }
 
 function cancelPick() {
@@ -115,20 +123,8 @@ function cancelPick() {
 }
 
 function confirmPick() {
-  const next = [...(lines.value || [])]
-  ;[...pickSelected.value].forEach((productId) => {
-    if (next.some((l) => l.productId === productId)) return
-    next.push({
-      uid: `ve${++lineUid}`,
-      productId,
-      qtyDiya: 1,
-      qtyMila: 0,
-    })
-  })
-  lines.value = next
   pickSelected.value = new Set()
   showPicker.value = false
-  syncPaidFromTotal()
 }
 
 function close() {
@@ -143,16 +139,9 @@ watch(
     if (!open) {
       showPicker.value = false
       pickSelected.value = new Set()
-      return
     }
-    paidAuto.value = true
-    if (paymentMode.value !== 'CREDIT') syncPaidFromTotal()
   },
 )
-
-watch(billTotal, () => {
-  if (props.open) syncPaidFromTotal()
-})
 </script>
 
 <template>
@@ -240,7 +229,6 @@ watch(billTotal, () => {
                     type="number"
                     min="0"
                     :aria-label="`${productById(line.productId)?.name || 'Product'} given`"
-                    @input="syncPaidFromTotal"
                   />
                   <button type="button" @click="stepQty(line, 'qtyDiya', 1)">+</button>
                 </div>
@@ -292,8 +280,8 @@ watch(billTotal, () => {
 
             <div v-if="showPicker" class="prod-picker">
               <div class="prod-picker-head">
-                <p class="prod-picker-label">Select products</p>
-                <span class="prod-picker-count">{{ pickSelected.size }} selected</span>
+                <p class="prod-picker-label">Tap to add products</p>
+                <span class="prod-picker-count">{{ lines.length }} on bill</span>
               </div>
               <div class="prod-picker-grid">
                 <button
@@ -327,13 +315,8 @@ watch(billTotal, () => {
               </div>
               <div class="prod-picker-actions">
                 <button type="button" class="btn btn-ghost btn-sm" @click="cancelPick">Cancel</button>
-                <button
-                  type="button"
-                  class="btn btn-primary btn-sm"
-                  :disabled="!pickSelected.size"
-                  @click="confirmPick"
-                >
-                  Add selected
+                <button type="button" class="btn btn-primary btn-sm" @click="confirmPick">
+                  {{ pickSelected.size ? 'Done' : 'Close' }}
                 </button>
               </div>
             </div>
@@ -378,10 +361,11 @@ watch(billTotal, () => {
                 <span aria-hidden="true">₹</span>
                 <input
                   :id="`${titleId}-collected`"
-                  v-model.number="amountPaid"
+                  :value="paidDisplay"
                   type="number"
                   min="0"
                   inputmode="numeric"
+                  placeholder="0"
                   @input="onPaidInput"
                 />
               </div>

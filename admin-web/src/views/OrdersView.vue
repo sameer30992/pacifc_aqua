@@ -546,10 +546,7 @@ function openDeliver(o) {
     qtyDiya: l.qty,
     qtyMila: 0,
   }))
-  deliverForm.amountPaid = deliverLines.value.reduce((sum, line) => {
-    const rate = Number(productById(line.productId)?.defaultRate) || 0
-    return sum + rate * Math.max(0, Number(line.qtyDiya) || 0)
-  }, 0)
+  deliverForm.amountPaid = 0
   showDeliver.value = true
 }
 

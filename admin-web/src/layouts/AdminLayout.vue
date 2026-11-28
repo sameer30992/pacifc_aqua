@@ -1,9 +1,10 @@
 <script setup>
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 import PaAvatar from '@/components/PaAvatar.vue'
+import { canManageStaff, ROLE_LABELS } from '@/utils/rbac'
 
 const route = useRoute()
 const router = useRouter()
@@ -102,7 +103,7 @@ onUnmounted(() => {
   tipEl = null
 })
 
-const nav = [
+const navAll = [
   {
     name: 'dashboard',
     code: 'SUM UP',
@@ -157,9 +158,23 @@ const nav = [
     code: 'Employees',
     desc: 'Helper / admin / …',
     tip: 'Employees',
+    staffOnly: true,
     icon: '<circle cx="12" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.2 18.5c.6-3 2.8-4.6 5.8-4.6s5.2 1.6 5.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5 7.2h2.8M18.9 5.8v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   },
+  {
+    name: 'profile',
+    code: 'Profile',
+    desc: 'Phone / password',
+    tip: 'Profile',
+    icon: '<circle cx="12" cy="8.2" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 18.5c.7-3.1 3-4.8 6-4.8s5.3 1.7 6 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16.8 6.2h3.2M18.4 4.6v3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  },
 ]
+
+const nav = computed(() =>
+  navAll.filter((item) => !item.staffOnly || canManageStaff(auth.role)),
+)
+
+const roleLabel = computed(() => ROLE_LABELS[auth.role] || auth.role || '')
 
 const later = [
   {
@@ -272,13 +287,18 @@ watch(collapsed, hideNavTip)
         </button>
       </div>
       <div class="admin-top-right">
-        <div class="admin-user-chip" :title="`Logged in as ${auth.displayName}`">
-          <PaAvatar :name="auth.displayName" kind="user" size="sm" />
+        <button
+          type="button"
+          class="admin-user-chip"
+          :title="`${auth.displayName} · ${roleLabel}`"
+          @click="go('profile'); closeNav()"
+        >
+          <PaAvatar :name="auth.displayName" :photo="auth.user?.avatarPath" kind="user" size="sm" />
           <span class="admin-user-text">
-            <small>Welcome</small>
+            <small>{{ roleLabel || 'Welcome' }}</small>
             <strong>{{ auth.displayName }}</strong>
           </span>
-        </div>
+        </button>
         <button type="button" class="btn-on-dark" @click="logout">Logout</button>
       </div>
     </div>

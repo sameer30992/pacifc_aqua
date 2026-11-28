@@ -4,6 +4,7 @@ import com.pacificaqua.domain.enums.PlantTripStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 
@@ -16,12 +17,12 @@ public final class PlantDtos {
       Integer qtyDelivered,
       Integer qtyReturnedFull,
       Integer qtyEmpties,
-      String varianceNote) {}
+      @Size(max = 500) String varianceNote) {}
 
   public record CreateTripRequest(
       @NotNull Long helperId,
       Instant startedAt,
-      String notes,
+      @Size(max = 500) String notes,
       @NotEmpty @Valid List<TripLineRequest> lines) {}
 
   public record TripLineResponse(

@@ -1,6 +1,10 @@
 package com.pacificaqua.user;
 
+import com.pacificaqua.auth.RbacService;
 import com.pacificaqua.common.ApiException;
+import com.pacificaqua.common.AvatarStorageService;
+import com.pacificaqua.common.PageResponse;
+import com.pacificaqua.common.TextSanitizer;
 import com.pacificaqua.domain.User;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
@@ -8,6 +12,9 @@ import com.pacificaqua.repo.UserRepository;
 import com.pacificaqua.user.EmployeeDtos.EmployeeRequest;
 import com.pacificaqua.user.EmployeeDtos.EmployeeResponse;
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,19 +23,51 @@ import org.springframework.transaction.annotation.Transactional;
 public class EmployeeService {
   private final UserRepository users;
   private final PasswordEncoder encoder;
+  private final AvatarStorageService avatars;
+  private final RbacService rbac;
 
-  public EmployeeService(UserRepository users, PasswordEncoder encoder) {
+  public EmployeeService(
+      UserRepository users,
+      PasswordEncoder encoder,
+      AvatarStorageService avatars,
+      RbacService rbac) {
     this.users = users;
     this.encoder = encoder;
+    this.avatars = avatars;
+    this.rbac = rbac;
   }
 
   @Transactional(readOnly = true)
   public List<EmployeeResponse> list(String q, UserRole role, UserStatus status) {
+    rbac.requireCanManageStaff();
     return users.search(blankToNull(q), role, status).stream().map(this::toDto).toList();
+  }
+
+  @Transactional(readOnly = true)
+  public PageResponse<EmployeeResponse> listPage(
+      String q, UserRole role, UserStatus status, int page, int size) {
+    rbac.requireCanManageStaff();
+    int pageNo = Math.max(page, 0);
+    int pageSize = Math.min(Math.max(size, 1), 100);
+    Page<User> result =
+        users.searchPage(
+            blankToNull(q),
+            role,
+            status,
+            PageRequest.of(pageNo, pageSize, Sort.by(Sort.Direction.ASC, "name")));
+    return PageResponse.from(result.map(this::toDto));
+  }
+
+  /** Active helpers for order/visit assignment (desk + future mobile). */
+  @Transactional(readOnly = true)
+  public List<EmployeeResponse> listActiveHelpers() {
+    return users.search(null, UserRole.HELPER, UserStatus.ACTIVE).stream().map(this::toDto).toList();
   }
 
   @Transactional
   public EmployeeResponse create(EmployeeRequest req) {
+    rbac.requireCanManageStaff();
+    rbac.requireCanAssign(req.role());
     if (users.existsByPhone(req.phone().trim())) {
       throw ApiException.conflict("Phone already registered");
     }
@@ -45,7 +84,15 @@ public class EmployeeService {
 
   @Transactional
   public EmployeeResponse update(Long id, EmployeeRequest req) {
+    rbac.requireCanEditStaff();
     User user = users.findById(id).orElseThrow(() -> ApiException.notFound("Employee not found"));
+    rbac.requireCanManageUser(id, user.getRole());
+    rbac.requireCanAssign(req.role());
+    // Cannot promote/demote into a role you cannot assign; also cannot change a protected user
+    if (user.getRole() != req.role()) {
+      rbac.requireCanManage(user.getRole());
+      rbac.requireCanAssign(req.role());
+    }
     users.findByPhone(req.phone().trim()).ifPresent(other -> {
       if (!other.getId().equals(id)) throw ApiException.conflict("Phone already registered");
     });
@@ -63,17 +110,32 @@ public class EmployeeService {
 
   @Transactional
   public EmployeeResponse setStatus(Long id, UserStatus status) {
+    rbac.requireCanEditStaff();
     User user = users.findById(id).orElseThrow(() -> ApiException.notFound("Employee not found"));
+    rbac.requireCanManageUser(id, user.getRole());
+    if (user.getRole() == UserRole.SUPERADMIN && status == UserStatus.INACTIVE) {
+      // Only another superadmin path already allowed via canManage; still block self-deactivate if desired
+      if (rbac.actor().getId().equals(id)) {
+        throw ApiException.forbidden("Cannot deactivate your own superadmin account");
+      }
+    }
     user.setStatus(status);
     return toDto(users.save(user));
   }
 
   private void apply(User user, EmployeeRequest req) {
-    user.setName(req.name().trim());
+    user.setName(TextSanitizer.cleanRequired(req.name(), "Name"));
     user.setPhone(req.phone().trim());
-    user.setEmail(req.email() == null || req.email().isBlank() ? null : req.email().trim());
+    String email = req.email() == null || req.email().isBlank() ? null : req.email().trim();
+    if (email != null) {
+      email = TextSanitizer.clean(email);
+      if (email != null && !email.contains("@")) {
+        throw ApiException.badRequest("Invalid email");
+      }
+    }
+    user.setEmail(email);
     user.setRole(req.role());
-    user.setAvatarPath(req.avatarPath());
+    user.setAvatarPath(avatars.persist(req.avatarPath()));
   }
 
   private EmployeeResponse toDto(User u) {

@@ -1,6 +1,7 @@
 package com.pacificaqua.product;
 
 import com.pacificaqua.common.ApiException;
+import com.pacificaqua.common.AvatarStorageService;
 import com.pacificaqua.domain.Product;
 import com.pacificaqua.domain.enums.EntityStatus;
 import com.pacificaqua.product.ProductDtos.ProductRequest;
@@ -15,9 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ProductService {
   private final ProductRepository products;
+  private final AvatarStorageService images;
 
-  public ProductService(ProductRepository products) {
+  public ProductService(ProductRepository products, AvatarStorageService images) {
     this.products = products;
+    this.images = images;
   }
 
   @Transactional(readOnly = true)
@@ -70,7 +73,9 @@ public class ProductService {
     p.setDefaultRate(req.defaultRate());
     if (req.stock() != null) p.setStock(req.stock());
     if (req.status() != null) p.setStatus(req.status());
-    p.setImagePath(req.imagePath());
+    if (req.imagePath() != null) {
+      p.setImagePath(images.persistProduct(req.imagePath().isBlank() ? null : req.imagePath()));
+    }
   }
 
   private ProductResponse toDto(Product p) {

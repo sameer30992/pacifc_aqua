@@ -62,6 +62,38 @@ python3 scripts/import_excel.py
 
 Loads customers from the **Customers** sheet, helpers from **ATT.**, and visits from the **BILL** sheet.
 
+## Production (free VM + Docker + HTTPS)
+
+Recommended: one always-free Oracle Cloud ARM VM. Caddy terminates HTTPS, serves the Vue SPA, and reverse-proxies the API on the same origin (HttpOnly cookies work). MySQL and Spring stay off the public internet.
+
+### 1) Server prep
+
+- Open firewall **22**, **80**, **443** only.
+- Install Docker + Compose plugin.
+- Point a DNS **A/AAAA** record at the VM (needed for Let's Encrypt).
+
+### 2) Configure secrets
+
+```bash
+cp .env.example .env
+# Edit APP_DOMAIN, CADDY_EMAIL, MYSQL_* passwords, APP_JWT_SECRET (openssl rand -base64 48)
+# Set APP_CORS_ORIGINS=https://YOUR_DOMAIN and APP_COOKIE_SECURE=true
+```
+
+### 3) Launch
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Open `https://YOUR_DOMAIN`. Change the seed owner password (`9999999999` / `admin123`) immediately.
+
+### Security notes
+
+- Never publish MySQL `3306` or API `8080` on the host.
+- Secrets live in `.env` (gitignored), not in `application.yml`.
+- Local day-to-day still uses `docker compose up -d` (MySQL only) + `mvn` + `npm run dev`.
+
 ## Mockups
 
 Static HTML mockups remain at repo root: `backend.html`, `mobile.html`, `styles.css`.

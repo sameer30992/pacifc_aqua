@@ -38,7 +38,7 @@ public class Customer {
   @Column(name = "route_helper_id")
   private Long routeHelperId;
 
-  @Column(name = "avatar_path")
+  @Column(name = "avatar_path", length = 255)
   private String avatarPath;
 
   @Enumerated(EnumType.STRING)

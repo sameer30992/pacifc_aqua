@@ -2,6 +2,7 @@ package com.pacificaqua.auth;
 
 import com.pacificaqua.domain.enums.UserRole;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public final class AuthDtos {
   private AuthDtos() {}
@@ -10,9 +11,26 @@ public final class AuthDtos {
       @NotBlank String phoneOrEmail,
       @NotBlank String password) {}
 
+  public record SignupRequest(
+      @NotBlank @Size(min = 2, max = 120) String name,
+      @NotBlank @Size(min = 10, max = 20) String phone,
+      @NotBlank @Size(min = 6, max = 72) String password) {}
+
+  /**
+   * Update own phone, password, and/or avatar.
+   * currentPassword required when changing phone or password.
+   */
+  public record ProfileUpdateRequest(
+      @Size(min = 6, max = 72) String currentPassword,
+      @Size(min = 10, max = 20) String phone,
+      @Size(min = 6, max = 72) String newPassword,
+      /** data URL, existing path, empty string to clear, or null to leave unchanged */
+      @Size(max = 2_500_000) String avatarPath) {}
+
   public record RefreshRequest(@NotBlank String refreshToken) {}
 
-  public record UserDto(Long id, String name, String phone, String email, UserRole role) {}
+  public record UserDto(
+      Long id, String name, String phone, String email, UserRole role, String avatarPath) {}
 
   public record AuthResponse(String accessToken, String refreshToken, UserDto user) {}
 

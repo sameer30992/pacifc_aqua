@@ -43,6 +43,13 @@ export const useAuthStore = defineStore('auth', () => {
     return data.user
   }
 
+  async function signup(name, phone, password) {
+    const { data } = await http.post('/auth/signup', { name, phone, password })
+    setUser(data.user)
+    bootstrapped.value = true
+    return data.user
+  }
+
   async function logout() {
     try {
       await http.post('/auth/logout')
@@ -66,14 +73,18 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  const role = computed(() => user.value?.role || null)
+
   return {
     user,
+    role,
     bootstrapped,
     isLoggedIn,
     displayName,
     setUser,
     clearSession,
     login,
+    signup,
     logout,
     bootstrap,
   }

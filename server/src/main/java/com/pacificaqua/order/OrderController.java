@@ -20,7 +20,7 @@ public class OrderController {
   }
 
   @GetMapping
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public List<OrderResponse> list(
       @RequestParam(required = false) OrderStatus status,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -32,31 +32,31 @@ public class OrderController {
   }
 
   @GetMapping("/mine")
-  @PreAuthorize("hasAnyRole('HELPER','OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('HELPER','SUPERADMIN','ADMIN','ACCOUNTANT')")
   public List<OrderResponse> mine(@RequestParam(required = false) OrderStatus status) {
     return service.mine(status);
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public OrderResponse create(@Valid @RequestBody CreateOrderRequest request) {
     return service.create(request);
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public OrderResponse update(@PathVariable Long id, @Valid @RequestBody CreateOrderRequest request) {
     return service.update(id, request);
   }
 
   @PostMapping("/{id}/cancel")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public OrderResponse cancel(@PathVariable Long id) {
     return service.cancel(id);
   }
 
   @PostMapping("/{id}/deliver")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN','HELPER')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
   public VisitResponse deliver(@PathVariable Long id, @Valid @RequestBody DeliverOrderRequest request) {
     return service.deliver(id, request);
   }

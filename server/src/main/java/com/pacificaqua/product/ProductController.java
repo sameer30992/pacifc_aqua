@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/products")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN','HELPER')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
 public class ProductController {
   private final ProductService service;
 
@@ -24,25 +24,25 @@ public class ProductController {
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public ProductResponse create(@Valid @RequestBody ProductRequest request) {
     return service.create(request);
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
     return service.update(id, request);
   }
 
   @PatchMapping("/{id}/stock")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public ProductResponse stock(@PathVariable Long id, @Valid @RequestBody StockPatch patch) {
     return service.setStock(id, patch.stock());
   }
 
   @DeleteMapping("/{id}")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public void delete(@PathVariable Long id) {
     service.remove(id);
   }

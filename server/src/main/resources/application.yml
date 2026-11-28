@@ -1,13 +1,20 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
 
 spring:
   application:
     name: pacific-aqua-server
+  jackson:
+    default-property-inclusion: non_null
   datasource:
-    url: jdbc:mysql://127.0.0.1:3306/pacific_aqua?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
-    username: pacific
-    password: pacific
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/pacific_aqua?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata}
+    username: ${SPRING_DATASOURCE_USERNAME:pacific}
+    password: ${SPRING_DATASOURCE_PASSWORD:pacific}
   jpa:
     hibernate:
       ddl-auto: none
@@ -29,11 +36,16 @@ spring:
 
 app:
   jwt:
-    secret: pacific-aqua-dev-secret-change-me-32chars-min
-    access-token-minutes: 480
-    refresh-token-days: 30
+    secret: ${APP_JWT_SECRET:pacific-aqua-dev-secret-change-me-32chars-min}
+    access-token-minutes: ${APP_JWT_ACCESS_MINUTES:480}
+    refresh-token-days: ${APP_JWT_REFRESH_DAYS:30}
   cors:
-    allowed-origins: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080"
+    allowed-origins: ${APP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,https://*.trycloudflare.com}
+  cookie:
+    secure: ${APP_COOKIE_SECURE:false}
+    same-site: ${APP_COOKIE_SAME_SITE:Lax}
+  upload:
+    dir: ${APP_UPLOAD_DIR:./data/uploads}
 
 logging:
   level:

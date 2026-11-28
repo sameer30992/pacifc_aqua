@@ -9,6 +9,12 @@ const routes = [
     meta: { public: true },
   },
   {
+    path: '/signup',
+    name: 'signup',
+    component: () => import('@/views/SignupView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/',
     component: () => import('@/layouts/AdminLayout.vue'),
     children: [
@@ -19,7 +25,13 @@ const routes = [
       { path: 'customers', name: 'customers', component: () => import('@/views/CustomersView.vue') },
       { path: 'plant-trips', name: 'plant-trips', component: () => import('@/views/PlantTripsView.vue') },
       { path: 'products', name: 'products', component: () => import('@/views/ProductsView.vue') },
-      { path: 'employees', name: 'employees', component: () => import('@/views/EmployeesView.vue') },
+      {
+        path: 'employees',
+        name: 'employees',
+        component: () => import('@/views/EmployeesView.vue'),
+        meta: { roles: ['SUPERADMIN', 'ADMIN', 'ACCOUNTANT'] },
+      },
+      { path: 'profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
     ],
   },
 ]
@@ -35,7 +47,11 @@ router.beforeEach(async (to) => {
     await auth.bootstrap()
   }
   if (!to.meta.public && !auth.isLoggedIn) return { name: 'login' }
-  if (to.name === 'login' && auth.isLoggedIn) return { name: 'dashboard' }
+  if ((to.name === 'login' || to.name === 'signup') && auth.isLoggedIn) return { name: 'dashboard' }
+  const allowed = to.meta.roles
+  if (allowed?.length && auth.isLoggedIn && !allowed.includes(auth.role)) {
+    return { name: 'dashboard' }
+  }
   return true
 })
 

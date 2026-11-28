@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/billing")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
 public class BillingController {
   private final BillingService billingService;
   private final CustomerService customerService;

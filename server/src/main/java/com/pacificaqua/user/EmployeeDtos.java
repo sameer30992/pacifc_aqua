@@ -4,6 +4,7 @@ import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 public final class EmployeeDtos {
   private EmployeeDtos() {}
@@ -19,10 +20,10 @@ public final class EmployeeDtos {
       boolean appAccess) {}
 
   public record EmployeeRequest(
-      @NotBlank String name,
-      @NotBlank String phone,
-      String email,
+      @NotBlank @Size(max = 120) String name,
+      @NotBlank @Size(max = 20) String phone,
+      @Size(max = 160) String email,
       @NotNull UserRole role,
-      String password,
-      String avatarPath) {}
+      @Size(max = 72) String password,
+      @Size(max = 255) String avatarPath) {}
 }

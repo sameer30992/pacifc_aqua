@@ -190,7 +190,16 @@ function closeConfirm(result) {
   if (resolve) resolve(!!result)
 }
 
+function clearAllDues() {
+  if (viewAllDues.value) viewAllDues.value = false
+}
+
 function openAdd() {
+  if (!selected.value) {
+    error.value = 'Select a customer first'
+    return
+  }
+  clearAllDues()
   visitForm.lines = []
   visitForm.amountPaid = 0
   visitForm.paymentMode = 'CASH'
@@ -405,11 +414,16 @@ async function addVisit() {
       customerId: selected.value.id,
       helperId: visitForm.helperId,
       lines,
-      amountPaid: visitForm.amountPaid,
+      amountPaid: Number(visitForm.amountPaid) || 0,
       paymentMode: visitForm.paymentMode,
       remarks: visitForm.remarks,
     })
     closeAdd()
+    // Fully paid lines disappear from “All dues” — show this month so the new bill is visible
+    const now = new Date()
+    period.month = now.getMonth() + 1
+    period.year = now.getFullYear()
+    viewAllDues.value = false
     await loadLedger()
     const { data } = await http.get(`/customers/${selected.value.id}`)
     selected.value = data
@@ -515,32 +529,10 @@ onMounted(async () => {
         <div class="sale-qty-head bill-ledger-toolbar">
           <span>{{ periodLabel }}</span>
           <div class="bill-ledger-actions">
-            <label class="bill-period-field" :class="{ 'is-disabled': viewAllDues }">
-              <span>Month</span>
-              <select
-                v-model.number="period.month"
-                aria-label="Bill month"
-                :disabled="viewAllDues"
-              >
-                <option v-for="m in 12" :key="m" :value="m">{{ monthNames[m] }}</option>
-              </select>
-            </label>
-            <label class="bill-period-field" :class="{ 'is-disabled': viewAllDues }">
-              <span>Year</span>
-              <select
-                v-model.number="period.year"
-                aria-label="Bill year"
-                :disabled="viewAllDues"
-              >
-                <option :value="2026">2026</option>
-                <option :value="2025">2025</option>
-                <option :value="2024">2024</option>
-              </select>
-            </label>
             <label
               class="bill-dues-switch"
               :class="{ 'is-on': viewAllDues }"
-              title="Turn off to pick a month and year"
+              title="Show all unpaid visits across months"
             >
               <span>All dues</span>
               <input
@@ -552,6 +544,30 @@ onMounted(async () => {
               <span class="bill-dues-track" aria-hidden="true">
                 <span class="bill-dues-knob" />
               </span>
+            </label>
+            <label class="bill-period-field">
+              <span>Month</span>
+              <select
+                v-model.number="period.month"
+                aria-label="Bill month"
+                @mousedown="clearAllDues"
+                @focus="clearAllDues"
+              >
+                <option v-for="m in 12" :key="m" :value="m">{{ monthNames[m] }}</option>
+              </select>
+            </label>
+            <label class="bill-period-field">
+              <span>Year</span>
+              <select
+                v-model.number="period.year"
+                aria-label="Bill year"
+                @mousedown="clearAllDues"
+                @focus="clearAllDues"
+              >
+                <option :value="2026">2026</option>
+                <option :value="2025">2025</option>
+                <option :value="2024">2024</option>
+              </select>
             </label>
             <button type="button" class="btn btn-primary btn-sm" @click="openAdd">＋ Add New Bill</button>
           </div>

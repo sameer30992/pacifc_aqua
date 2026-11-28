@@ -37,7 +37,7 @@ public class User {
   @Column(nullable = false, length = 20)
   private UserStatus status = UserStatus.ACTIVE;
 
-  @Column(name = "avatar_path")
+  @Column(name = "avatar_path", length = 255)
   private String avatarPath;
 
   @Column(name = "created_at", nullable = false)

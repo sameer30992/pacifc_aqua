@@ -22,6 +22,6 @@ export function avatarTone(seed) {
 
 export function resolvePhotoUrl(path) {
   if (!path) return ''
-  if (/^https?:\/\//i.test(path) || path.startsWith('/')) return path
+  if (/^data:/i.test(path) || /^https?:\/\//i.test(path) || path.startsWith('/')) return path
   return `/${path.replace(/^\.\//, '')}`
 }

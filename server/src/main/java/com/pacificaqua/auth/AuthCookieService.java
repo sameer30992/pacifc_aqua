@@ -45,9 +45,9 @@ public class AuthCookieService {
   private void add(HttpServletResponse response, String name, String value, long maxAgeSeconds) {
     ResponseCookie cookie = ResponseCookie.from(name, value == null ? "" : value)
         .httpOnly(true)
-        .secure(false) // local HTTP shop LAN; enable when HTTPS is on
+        .secure(props.getCookie().isSecure())
         .path("/")
-        .sameSite("Lax")
+        .sameSite(props.getCookie().getSameSite())
         .maxAge(maxAgeSeconds)
         .build();
     response.addHeader("Set-Cookie", cookie.toString());

@@ -6,6 +6,7 @@ import com.pacificaqua.domain.enums.VisitStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -25,14 +26,14 @@ public final class VisitDtos {
       @NotEmpty @Valid List<LineRequest> lines,
       @NotNull BigDecimal amountPaid,
       @NotNull PaymentMode paymentMode,
-      String remarks,
-      String clientRequestId) {}
+      @Size(max = 500) String remarks,
+      @Size(max = 64) String clientRequestId) {}
 
   public record PaymentRequest(
       @NotNull BigDecimal amount,
       @NotNull PaymentMode mode) {}
 
-  public record VoidRequest(@NotNull String reason) {}
+  public record VoidRequest(@NotNull @Size(max = 500) String reason) {}
 
   public record LineResponse(
       Long productId,

@@ -1,0 +1,30 @@
+{
+	email {$CADDY_EMAIL:}
+}
+
+{$APP_DOMAIN:localhost} {
+	encode gzip zstd
+
+	# Security headers
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy same-origin
+		-Server
+	}
+
+	# API + WebSocket → Spring (same origin; never expose :8080 publicly)
+	@api path /auth* /dashboard* /visits* /billing* /orders* /customers* /products* /employees* /plant-trips* /uploads* /ws*
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	# Vue SPA
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

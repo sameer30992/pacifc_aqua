@@ -1,16 +1,20 @@
 package com.pacificaqua.auth;
 
 import com.pacificaqua.auth.AuthDtos.LoginRequest;
+import com.pacificaqua.auth.AuthDtos.ProfileUpdateRequest;
 import com.pacificaqua.auth.AuthDtos.SessionResponse;
+import com.pacificaqua.auth.AuthDtos.SignupRequest;
 import com.pacificaqua.auth.AuthDtos.UserDto;
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.repo.UserRepository;
+import com.pacificaqua.security.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,8 +35,18 @@ public class AuthController {
   @PostMapping("/login")
   public SessionResponse login(
       @Valid @RequestBody LoginRequest request,
+      HttpServletRequest httpRequest,
       HttpServletResponse response) {
-    var auth = authService.login(request);
+    var auth = authService.login(request, ClientIp.from(httpRequest));
+    cookies.writeTokens(response, auth.accessToken(), auth.refreshToken());
+    return new SessionResponse(auth.user());
+  }
+
+  @PostMapping("/signup")
+  public SessionResponse signup(
+      @Valid @RequestBody SignupRequest request,
+      HttpServletResponse response) {
+    var auth = authService.signup(request);
     cookies.writeTokens(response, auth.accessToken(), auth.refreshToken());
     return new SessionResponse(auth.user());
   }
@@ -60,5 +74,11 @@ public class AuthController {
     return users.findById(principal.getId())
         .map(AuthService::toDto)
         .orElseThrow();
+  }
+
+  @PutMapping("/profile")
+  public UserDto updateProfile(@Valid @RequestBody ProfileUpdateRequest request) {
+    UserPrincipal principal = SecurityUtils.requireUser();
+    return authService.updateProfile(principal.getId(), request);
   }
 }

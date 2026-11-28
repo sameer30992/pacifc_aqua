@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/customers")
-@PreAuthorize("hasAnyRole('OWNER','ADMIN','HELPER')")
+@PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
 public class CustomerController {
   private final CustomerService service;
 
@@ -48,19 +48,19 @@ public class CustomerController {
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public CustomerResponse create(@Valid @RequestBody CustomerRequest request) {
     return service.create(request);
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public CustomerResponse update(@PathVariable Long id, @Valid @RequestBody CustomerRequest request) {
     return service.update(id, request);
   }
 
   @DeleteMapping("/{id}")
-  @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public void delete(@PathVariable Long id) {
     service.remove(id);
   }

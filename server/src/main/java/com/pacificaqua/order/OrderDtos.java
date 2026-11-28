@@ -7,6 +7,7 @@ import com.pacificaqua.visit.VisitDtos.LineRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -21,14 +22,14 @@ public final class OrderDtos {
       @NotNull Long helperId,
       OrderPriority priority,
       Integer expectedHours,
-      String notes,
+      @Size(max = 500) String notes,
       @Valid List<OrderLineRequest> lines) {}
 
   public record DeliverOrderRequest(
       @NotEmpty @Valid List<LineRequest> lines,
       @NotNull BigDecimal amountPaid,
       @NotNull PaymentMode paymentMode,
-      String remarks) {}
+      @Size(max = 500) String remarks) {}
 
   public record OrderLineResponse(Long productId, String productName, Integer qty) {}
 

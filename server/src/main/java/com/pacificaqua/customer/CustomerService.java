@@ -1,7 +1,9 @@
 package com.pacificaqua.customer;
 
 import com.pacificaqua.common.ApiException;
+import com.pacificaqua.common.AvatarStorageService;
 import com.pacificaqua.common.PageResponse;
+import com.pacificaqua.common.TextSanitizer;
 import com.pacificaqua.customer.CustomerDtos.CustomerRequest;
 import com.pacificaqua.customer.CustomerDtos.CustomerResponse;
 import com.pacificaqua.customer.CustomerDtos.CustomerSyncMeta;
@@ -25,10 +27,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerService {
   private final CustomerRepository customers;
   private final VisitRepository visits;
+  private final AvatarStorageService avatars;
 
-  public CustomerService(CustomerRepository customers, VisitRepository visits) {
+  public CustomerService(
+      CustomerRepository customers, VisitRepository visits, AvatarStorageService avatars) {
     this.customers = customers;
     this.visits = visits;
+    this.avatars = avatars;
   }
 
   @Transactional(readOnly = true)
@@ -116,14 +121,14 @@ public class CustomerService {
   }
 
   private void apply(Customer c, CustomerRequest req) {
-    c.setName(req.name().trim());
+    c.setName(TextSanitizer.cleanRequired(req.name(), "Name"));
     c.setPhone(blank(req.phone()));
-    c.setCityArea(blank(req.cityArea()));
+    c.setCityArea(TextSanitizer.clean(blank(req.cityArea())));
     c.setType(req.type());
-    c.setCardNo(blank(req.cardNo()));
-    c.setNotes(blank(req.notes()));
+    c.setCardNo(TextSanitizer.clean(blank(req.cardNo())));
+    c.setNotes(TextSanitizer.clean(blank(req.notes())));
     c.setRouteHelperId(req.routeHelperId());
-    c.setAvatarPath(blank(req.avatarPath()));
+    c.setAvatarPath(avatars.persist(req.avatarPath()));
   }
 
   private CustomerResponse toDto(Customer c, BigDecimal outstanding) {

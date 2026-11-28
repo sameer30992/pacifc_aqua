@@ -38,7 +38,7 @@ public class Product {
   @Column(nullable = false, length = 20)
   private EntityStatus status = EntityStatus.ACTIVE;
 
-  @Column(name = "image_path")
+  @Column(name = "image_path", length = 255)
   private String imagePath;
 
   @Column(name = "created_at", nullable = false)
