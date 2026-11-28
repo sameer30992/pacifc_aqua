@@ -25,5 +25,6 @@ public final class EmployeeDtos {
       @Size(max = 160) String email,
       @NotNull UserRole role,
       @Size(max = 72) String password,
-      @Size(max = 255) String avatarPath) {}
+      /** data URL, existing path, or null — persisted to disk before DB store */
+      @Size(max = 2_500_000) String avatarPath) {}
 }

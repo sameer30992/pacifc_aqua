@@ -27,7 +27,8 @@ public final class CustomerDtos {
       Long routeHelperId,
       String avatarPath,
       EntityStatus status,
-      BigDecimal outstanding) {}
+      BigDecimal outstanding,
+      Instant createdAt) {}
 
   public record CustomerRequest(
       @NotBlank @Size(max = 160) String name,
@@ -37,5 +38,6 @@ public final class CustomerDtos {
       @Size(max = 40) String cardNo,
       @Size(max = 500) String notes,
       Long routeHelperId,
-      @Size(max = 255) String avatarPath) {}
+      /** data URL, existing path, or null — persisted to disk before DB store */
+      @Size(max = 2_500_000) String avatarPath) {}
 }

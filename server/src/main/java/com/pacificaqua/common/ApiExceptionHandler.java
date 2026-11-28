@@ -25,10 +25,30 @@ public class ApiExceptionHandler {
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<ApiError> handleValidation(MethodArgumentNotValidException ex) {
     Map<String, String> details = new HashMap<>();
+    String first = null;
     for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
-      details.put(fe.getField(), fe.getDefaultMessage());
+      String msg = fe.getDefaultMessage() == null ? "invalid" : fe.getDefaultMessage();
+      details.put(fe.getField(), msg);
+      if (first == null) {
+        first = humanField(fe.getField()) + ": " + msg;
+      }
     }
-    return ResponseEntity.badRequest().body(new ApiError("VALIDATION_ERROR", "Validation failed", details));
+    String message = first != null ? first : "Validation failed";
+    return ResponseEntity.badRequest().body(new ApiError("VALIDATION_ERROR", message, details));
+  }
+
+  private static String humanField(String field) {
+    if (field == null || field.isBlank()) return "Field";
+    return switch (field) {
+      case "avatarPath" -> "Profile picture";
+      case "imagePath" -> "Product image";
+      case "defaultRate" -> "Rate";
+      case "cityArea" -> "City / area";
+      case "phoneOrEmail" -> "Phone or email";
+      case "currentPassword" -> "Current password";
+      case "newPassword" -> "New password";
+      default -> Character.toUpperCase(field.charAt(0)) + field.substring(1);
+    };
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)

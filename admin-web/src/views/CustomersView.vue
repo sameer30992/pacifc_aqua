@@ -5,6 +5,7 @@ import http from '@/api/http'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { customerInitials, avatarTone } from '@/utils/avatar'
 import { useCustomersStore } from '@/stores/customers'
+import { apiErrorMessage } from '@/utils/apiError'
 
 const router = useRouter()
 const customersStore = useCustomersStore()
@@ -98,15 +99,34 @@ function onPageSizeChange() {
   load()
 }
 
-function toggleOutstandingSort() {
-  if (filters.sortBy !== 'outstanding') {
-    filters.sortBy = 'outstanding'
-    filters.sortDir = 'desc'
+function toggleSort(column, defaultDir = 'asc') {
+  if (filters.sortBy !== column) {
+    filters.sortBy = column
+    filters.sortDir = defaultDir
   } else {
     filters.sortDir = filters.sortDir === 'asc' ? 'desc' : 'asc'
   }
   filters.page = 0
   load()
+}
+
+function sortClass(column) {
+  return {
+    'is-active': filters.sortBy === column,
+    'is-asc': filters.sortBy === column && filters.sortDir === 'asc',
+    'is-desc': filters.sortBy === column && filters.sortDir === 'desc',
+  }
+}
+
+function formatAdded(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(d)
 }
 
 function prevPage() {
@@ -161,6 +181,11 @@ function onDocPointer(e) {
   const t = e.target
   if (t?.closest?.('.order-menu, .order-menu-panel')) return
   closeMenus()
+}
+
+function closeForm() {
+  showForm.value = false
+  error.value = ''
 }
 
 function openCreate() {
@@ -239,7 +264,7 @@ async function save() {
     await load()
     customersStore.refreshIfStale({ force: true }).catch(() => {})
   } catch (e) {
-    error.value = e.response?.data?.message || 'Save failed'
+    error.value = apiErrorMessage(e, 'Save failed')
   }
 }
 
@@ -299,72 +324,27 @@ onBeforeUnmount(() => {
       </select>
     </div>
 
-    <div v-if="showForm" class="admin-form form-panel" style="margin-bottom:0.65rem">
-      <div class="form-panel-head">
-        <h3>{{ form.id ? 'Edit customer' : 'Add customer' }}</h3>
-      </div>
-      <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
-      <div class="form-grid two">
-        <div class="form-field">
-          <label>Name <span class="req">*</span></label>
-          <input v-model="form.name" type="text" placeholder="Shop / farm name" />
-        </div>
-        <div class="form-field">
-          <label>Phone</label>
-          <input
-            :value="form.phone"
-            type="tel"
-            inputmode="numeric"
-            maxlength="10"
-            placeholder="10-digit"
-            @input="onPhoneInput"
-          />
-        </div>
-        <div class="form-field">
-          <label>City / Area</label>
-          <input v-model="form.cityArea" type="text" placeholder="Raipur" />
-        </div>
-        <div class="form-field">
-          <label>Type</label>
-          <select v-model="form.type">
-            <option value="DEALER">Dealer</option>
-            <option value="RETAIL">Retail</option>
-            <option value="INSTITUTION">Institution</option>
-          </select>
-        </div>
-      </div>
-      <div class="profile-photo-field">
-        <label>Profile picture</label>
-        <div class="profile-photo-row">
-          <div
-            class="profile-photo-preview"
-            :class="photoPreview ? 'has-img' : `pa-tone-${avatarTone(form.name)}`"
-            aria-hidden="true"
-          >
-            <img v-if="photoPreview" :src="photoPreview" alt="" />
-            <template v-else>{{ customerInitials(form.name) }}</template>
-          </div>
-          <div class="profile-photo-actions">
-            <p class="muted">Optional · billing, orders &amp; lists</p>
-            <input ref="custPhotoFile" type="file" accept="image/*" hidden @change="onPhotoFile" />
-            <button type="button" class="btn btn-ghost btn-sm" @click="$refs.custPhotoFile.click()">Choose photo</button>
-            <button v-if="photoPreview" type="button" class="btn btn-ghost btn-sm" @click="clearPhoto">Remove</button>
-          </div>
-        </div>
-      </div>
-      <div class="form-actions">
-        <button type="button" class="btn btn-ghost" @click="showForm = false">Cancel</button>
-        <button type="button" class="btn btn-primary" @click="save">Save customer</button>
-      </div>
-    </div>
-
     <p v-if="error && !showForm" class="form-banner-error" role="alert">{{ error }}</p>
     <p class="muted customers-hint">{{ loading ? 'Loading…' : pagerLabel }}</p>
     <div class="table-wrap">
       <table class="data-table" id="customerTable">
         <thead>
           <tr>
-            <th>Name</th>
+            <th>
+              <button
+                type="button"
+                class="th-sort"
+                :class="sortClass('name')"
+                aria-label="Sort by name"
+                @click="toggleSort('name', 'asc')"
+              >
+                <span>Name</span>
+                <span class="th-sort-arrows" aria-hidden="true">
+                  <span class="th-sort-up">▲</span>
+                  <span class="th-sort-down">▼</span>
+                </span>
+              </button>
+            </th>
             <th>Phone</th>
             <th>Area / City</th>
             <th>Type</th>
@@ -372,13 +352,24 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="th-sort"
-                :class="{
-                  'is-active': filters.sortBy === 'outstanding',
-                  'is-asc': filters.sortBy === 'outstanding' && filters.sortDir === 'asc',
-                  'is-desc': filters.sortBy === 'outstanding' && filters.sortDir === 'desc',
-                }"
+                :class="sortClass('createdAt')"
+                aria-label="Sort by date added"
+                @click="toggleSort('createdAt', 'desc')"
+              >
+                <span>Date added</span>
+                <span class="th-sort-arrows" aria-hidden="true">
+                  <span class="th-sort-up">▲</span>
+                  <span class="th-sort-down">▼</span>
+                </span>
+              </button>
+            </th>
+            <th>
+              <button
+                type="button"
+                class="th-sort"
+                :class="sortClass('outstanding')"
                 aria-label="Sort by outstanding"
-                @click="toggleOutstandingSort"
+                @click="toggleSort('outstanding', 'desc')"
               >
                 <span>Outstanding</span>
                 <span class="th-sort-arrows" aria-hidden="true">
@@ -392,7 +383,7 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="6">Loading customers…</td>
+            <td colspan="7">Loading customers…</td>
           </tr>
           <template v-else>
             <tr v-for="c in rows" :key="c.id">
@@ -409,6 +400,7 @@ onBeforeUnmount(() => {
                 </span>
               </td>
               <td>{{ c.type }}</td>
+              <td class="cust-added-cell">{{ formatAdded(c.createdAt) }}</td>
               <td>{{ inr(c.outstanding) }}</td>
               <td class="order-menu-cell">
                 <div class="order-menu" @click.stop>
@@ -425,7 +417,7 @@ onBeforeUnmount(() => {
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="6">No customers yet</td>
+              <td colspan="7">No customers yet</td>
             </tr>
           </template>
         </tbody>
@@ -487,10 +479,116 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </Teleport>
+
+    <Teleport to="body">
+      <div v-if="showForm" class="bill-modal customer-form-modal">
+        <div class="bill-modal-backdrop" @click="closeForm" />
+        <div
+          class="bill-modal-panel customer-form-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customerFormTitle"
+        >
+          <div class="customer-form-body admin-form">
+            <div class="customer-form-top">
+              <h3 id="customerFormTitle">{{ form.id ? 'Edit customer' : 'Add customer' }}</h3>
+              <button type="button" class="modal-close-btn" aria-label="Close" @click="closeForm">×</button>
+            </div>
+            <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
+            <div class="form-grid two">
+              <div class="form-field">
+                <label>Name <span class="req">*</span></label>
+                <input v-model="form.name" type="text" placeholder="Shop / farm name" />
+              </div>
+              <div class="form-field">
+                <label>Phone</label>
+                <input
+                  :value="form.phone"
+                  type="tel"
+                  inputmode="numeric"
+                  maxlength="10"
+                  placeholder="10-digit"
+                  @input="onPhoneInput"
+                />
+              </div>
+              <div class="form-field">
+                <label>City / Area</label>
+                <input v-model="form.cityArea" type="text" placeholder="Raipur" />
+              </div>
+              <div class="form-field">
+                <label>Type</label>
+                <select v-model="form.type">
+                  <option value="DEALER">Dealer</option>
+                  <option value="RETAIL">Retail</option>
+                  <option value="INSTITUTION">Institution</option>
+                </select>
+              </div>
+            </div>
+            <div class="profile-photo-field">
+              <label>Profile picture</label>
+              <div class="profile-photo-row">
+                <div
+                  class="profile-photo-preview"
+                  :class="photoPreview ? 'has-img' : `pa-tone-${avatarTone(form.name)}`"
+                  aria-hidden="true"
+                >
+                  <img v-if="photoPreview" :src="photoPreview" alt="" />
+                  <template v-else>{{ customerInitials(form.name) }}</template>
+                </div>
+                <div class="profile-photo-actions">
+                  <p class="muted">Optional · billing, orders &amp; lists</p>
+                  <input ref="custPhotoFile" type="file" accept="image/*" hidden @change="onPhotoFile" />
+                  <button type="button" class="btn btn-ghost btn-sm" @click="$refs.custPhotoFile.click()">
+                    Choose photo
+                  </button>
+                  <button v-if="photoPreview" type="button" class="btn btn-ghost btn-sm" @click="clearPhoto">
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-ghost" @click="closeForm">Cancel</button>
+              <button type="button" class="btn btn-primary" @click="save">Save customer</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
+.customer-form-panel {
+  width: min(520px, 96vw);
+  max-height: min(92vh, 92dvh);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.customer-form-body {
+  padding: 0.85rem 0.95rem 0.9rem;
+  overflow: auto;
+  min-height: 0;
+}
+
+.customer-form-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.customer-form-top h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--ink, #1e1a2e);
+}
+
 .profile-photo-preview.has-img {
   padding: 0;
   overflow: hidden;

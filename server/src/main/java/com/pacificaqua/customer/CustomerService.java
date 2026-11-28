@@ -70,6 +70,7 @@ public class CustomerService {
     int pageSize = Math.min(Math.max(size, 1), 100);
     boolean outstanding = sortBy != null && sortBy.equalsIgnoreCase("outstanding");
     boolean desc = sortDir != null && sortDir.equalsIgnoreCase("desc");
+    Sort.Direction direction = desc ? Sort.Direction.DESC : Sort.Direction.ASC;
 
     Page<Customer> result;
     if (outstanding) {
@@ -78,10 +79,10 @@ public class CustomerService {
           ? customers.searchActivePagedOutstandingDesc(query, bal, pr)
           : customers.searchActivePagedOutstandingAsc(query, bal, pr);
     } else {
-      result = customers.searchActivePaged(
-          query,
-          bal,
-          PageRequest.of(pageNo, pageSize, Sort.by(Sort.Direction.ASC, "name")));
+      Sort sort = "createdAt".equalsIgnoreCase(sortBy)
+          ? Sort.by(direction, "createdAt").and(Sort.by(Sort.Direction.ASC, "name"))
+          : Sort.by(direction, "name");
+      result = customers.searchActivePaged(query, bal, PageRequest.of(pageNo, pageSize, sort));
     }
 
     Map<Long, BigDecimal> dueByCustomer = sumDueByCustomer(result.getContent());
@@ -134,7 +135,8 @@ public class CustomerService {
   private CustomerResponse toDto(Customer c, BigDecimal outstanding) {
     return new CustomerResponse(
         c.getId(), c.getName(), c.getPhone(), c.getCityArea(), c.getType(), c.getCardNo(),
-        c.getNotes(), c.getRouteHelperId(), c.getAvatarPath(), c.getStatus(), outstanding);
+        c.getNotes(), c.getRouteHelperId(), c.getAvatarPath(), c.getStatus(), outstanding,
+        c.getCreatedAt());
   }
 
   private Map<Long, BigDecimal> sumDueByCustomer(List<Customer> list) {
