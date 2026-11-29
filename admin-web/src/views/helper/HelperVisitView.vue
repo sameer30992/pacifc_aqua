@@ -1,11 +1,13 @@
 <script setup>
-import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { useSyncQueueStore } from '@/stores/syncQueue'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorMessage } from '@/utils/apiError'
+import { productIcon } from '@/utils/productIcon'
+import { productAllowsEmpty } from '@/utils/productEmpty'
 import PaAvatar from '@/components/PaAvatar.vue'
 
 const router = useRouter()
@@ -18,9 +20,8 @@ const { t, showGlassToast, openSheet } = inject('fieldUi')
 const customers = ref([])
 const products = ref([])
 const q = ref('')
-const showSearch = ref(false)
+const searchFocused = ref(false)
 const showPicker = ref(false)
-const balanceOpen = ref(false)
 const selectedCustomer = ref(null)
 const lines = ref([])
 const mode = ref('CASH')
@@ -28,28 +29,94 @@ const amountPaid = ref(0)
 const remarks = ref('')
 const error = ref('')
 const saving = ref(false)
-const pickIds = reactive({})
+let lineUid = 0
+
+const payModes = [
+  { id: 'CASH', label: 'Cash', ico: '₹' },
+  { id: 'UPI', label: 'UPI', ico: '⌁' },
+  { id: 'BANK', label: 'Bank', ico: '⌂' },
+  { id: 'CREDIT', label: 'Credit', ico: '◷' },
+]
+
+const SUGGEST_LIMIT = 20
 
 const filteredCustomers = computed(() => {
-  const s = q.value.trim().toLowerCase()
-  if (!s) return customers.value.slice(0, 40)
-  return customers.value.filter(
-    (c) =>
-      c.name?.toLowerCase().includes(s) ||
-      c.phone?.includes(s) ||
-      c.cityArea?.toLowerCase().includes(s),
-  )
+  const raw = q.value.trim()
+  const s = raw.toLowerCase()
+  const digits = raw.replace(/\D/g, '')
+  const list = customers.value
+  if (!raw) return list.slice(0, SUGGEST_LIMIT)
+  return list
+    .filter((c) => {
+      const name = c.name?.toLowerCase() || ''
+      const phone = String(c.phone || '').replace(/\D/g, '')
+      const area = c.cityArea?.toLowerCase() || ''
+      return (
+        (s && (name.includes(s) || area.includes(s))) ||
+        (digits && phone.includes(digits))
+      )
+    })
+    .slice(0, SUGGEST_LIMIT)
 })
+
+const showCustomerSearch = computed(() => !selectedCustomer.value)
+const showSuggestions = computed(() => showCustomerSearch.value && searchFocused.value)
 
 const billTotal = computed(() =>
   lines.value.reduce((sum, l) => sum + Number(l.rate || 0) * Number(l.qtyDiya || 0), 0),
 )
 
-watch(billTotal, (v) => {
-  if (mode.value !== 'CREDIT') amountPaid.value = v
+/** Only products loaded on this plant trip (still in van or already on this bill). */
+const vanStockByProductId = computed(() => {
+  const map = new Map()
+  for (const l of trip.lines || []) {
+    const pid = Number(l.productId)
+    const left = Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
+    if ((l.qtyLifted || 0) > 0) map.set(pid, left)
+  }
+  return map
 })
 
+const vanProducts = computed(() =>
+  products.value.filter((p) => vanStockByProductId.value.has(Number(p.id))),
+)
+
+const availableProducts = computed(() =>
+  vanProducts.value.filter((p) => canPickProduct(p)),
+)
+
+function stockLeftFor(productId) {
+  return vanStockByProductId.value.get(Number(productId)) ?? 0
+}
+
+/** Jars with 0 full stock can still be added for empty returns. */
+function canPickProduct(p) {
+  if (!p) return false
+  if (lines.value.some((l) => Number(l.productId) === Number(p.id))) return false
+  const left = stockLeftFor(p.id)
+  if (left > 0) return true
+  return productAllowsEmpty(p)
+}
+
+function pickerStockLabel(p) {
+  const left = stockLeftFor(p.id)
+  if (left > 0) return `${left} left`
+  if (productAllowsEmpty(p)) return '0 left · empty OK'
+  return '0 left'
+}
+
+const addProductLabel = computed(() =>
+  lines.value.length ? `＋ ${t('addAnotherProduct')}` : `＋ ${t('addProduct')}`,
+)
+
+const customerDue = computed(() =>
+  Number(selectedCustomer.value?.outstanding ?? selectedCustomer.value?.due ?? 0),
+)
+
+const paidDisplay = computed(() => amountPaid.value)
+
 onMounted(async () => {
+  await trip.refreshFromServer()
   if (trip.state !== 'loaded') {
     openSheet(t('plantOutTitle'), t('needLoadAlert'), () => router.replace({ name: 'helper-plant-out' }))
     return
@@ -69,41 +136,117 @@ onMounted(async () => {
   }
 })
 
-function selectCustomer(c) {
-  selectedCustomer.value = c
-  balanceOpen.value = false
+function inr(n) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(n || 0)
 }
 
-function addPicked() {
-  Object.keys(pickIds).forEach((id) => {
-    if (!pickIds[id]) return
-    const p = products.value.find((x) => String(x.id) === String(id))
-    if (!p) return
-    if (lines.value.some((l) => l.productId === p.id)) return
-    lines.value.push({
-      productId: p.id,
-      name: p.name,
-      rate: Number(p.defaultRate || p.rate || 0),
-      qtyDiya: 1,
-      qtyMila: 0,
-    })
-  })
-  Object.keys(pickIds).forEach((k) => delete pickIds[k])
+function selectCustomer(c) {
+  selectedCustomer.value = c
+  q.value = ''
+  searchFocused.value = false
+}
+
+function clearCustomer() {
+  selectedCustomer.value = null
+  q.value = ''
+  searchFocused.value = false
+}
+
+function onSearchFocus() {
+  searchFocused.value = true
+}
+
+function onSearchBlur() {
+  window.setTimeout(() => {
+    searchFocused.value = false
+  }, 160)
+}
+
+function formatPhone(phone) {
+  const raw = String(phone || '').replace(/\D/g, '')
+  if (raw.length === 10) return `${raw.slice(0, 5)} ${raw.slice(5)}`
+  if (raw.length) return raw
+  return '—'
+}
+
+function openPicker() {
+  if (!availableProducts.value.length) return
+  showPicker.value = true
+}
+
+function closePicker() {
   showPicker.value = false
 }
 
-function adjust(line, field, d) {
-  line[field] = Math.max(0, (line[field] || 0) + d)
+/** Tap product to add immediately (same as admin billing). */
+function pickProduct(p) {
+  if (!canPickProduct(p)) return
+  const left = stockLeftFor(p.id)
+  const emptyOk = productAllowsEmpty(p)
+  lines.value.push({
+    uid: `fv${++lineUid}`,
+    productId: p.id,
+    name: p.name,
+    imagePath: p.imagePath,
+    unit: p.unit,
+    category: p.category,
+    rate: Number(p.defaultRate || p.rate || 0),
+    qtyDiya: left > 0 ? Math.min(1, left) : 0,
+    qtyMila: left > 0 ? 0 : emptyOk ? 1 : 0,
+  })
+  if (!availableProducts.value.length) showPicker.value = false
 }
 
-function removeLine(idx) {
-  lines.value.splice(idx, 1)
+function allowsEmpty(line) {
+  return productAllowsEmpty(line) || productAllowsEmpty(products.value.find((p) => Number(p.id) === Number(line.productId)))
+}
+
+function maxGivenFor(line) {
+  return stockLeftFor(line.productId)
+}
+
+function adjust(line, field, d) {
+  if (field === 'qtyMila' && !allowsEmpty(line)) {
+    line.qtyMila = 0
+    return
+  }
+  const next = Math.max(0, (line[field] || 0) + d)
+  if (field === 'qtyDiya') {
+    const max = maxGivenFor(line)
+    if (next > max) {
+      line.qtyDiya = max
+      error.value = t('givenExceedsVan', { name: line.name, n: max })
+      return
+    }
+    error.value = ''
+  }
+  line[field] = next
+}
+
+function canIncreaseGiven(line) {
+  return (line.qtyDiya || 0) < maxGivenFor(line)
+}
+
+function removeLine(uid) {
+  lines.value = lines.value.filter((l) => l.uid !== uid)
 }
 
 function setMode(m) {
   mode.value = m
   if (m === 'CREDIT') amountPaid.value = 0
-  else amountPaid.value = billTotal.value
+}
+
+function onPaidInput(ev) {
+  const raw = ev?.target?.value
+  if (raw === '' || raw == null) {
+    amountPaid.value = 0
+    return
+  }
+  amountPaid.value = Math.max(0, Number(raw) || 0)
 }
 
 function uuid() {
@@ -120,13 +263,23 @@ async function saveVisit() {
     error.value = 'Add products'
     return
   }
+  for (const line of lines.value) {
+    const max = maxGivenFor(line)
+    if ((line.qtyDiya || 0) > max) {
+      error.value = t('givenExceedsVan', { name: line.name, n: max })
+      return
+    }
+    if (!allowsEmpty(line) && (line.qtyMila || 0) > 0) {
+      line.qtyMila = 0
+    }
+  }
   const payload = {
     customerId: selectedCustomer.value.id,
     helperId: auth.user.id,
     lines: lines.value.map((l) => ({
       productId: l.productId,
       qtyDiya: l.qtyDiya || 0,
-      qtyMila: l.qtyMila || 0,
+      qtyMila: allowsEmpty(l) ? l.qtyMila || 0 : 0,
     })),
     amountPaid: Number(amountPaid.value) || 0,
     paymentMode: mode.value,
@@ -138,18 +291,20 @@ async function saveVisit() {
     if (!navigator.onLine) {
       sync.enqueue(payload)
       trip.recordVisitDelivery(payload.lines, payload.amountPaid)
-      router.push({ name: 'helper-success', query: { offline: '1' } })
+      showGlassToast(t('successTitle'), t('queuedSync'), 'is-success')
+      router.replace({ name: 'helper-home' })
       return
     }
     await http.post('/visits', payload)
     trip.recordVisitDelivery(payload.lines, payload.amountPaid)
     showGlassToast(t('successTitle'))
-    router.push({ name: 'helper-success' })
+    router.replace({ name: 'helper-home' })
   } catch (e) {
     if (!e.response) {
       sync.enqueue(payload)
       trip.recordVisitDelivery(payload.lines, payload.amountPaid)
-      router.push({ name: 'helper-success', query: { offline: '1' } })
+      showGlassToast(t('successTitle'), t('queuedSync'), 'is-success')
+      router.replace({ name: 'helper-home' })
       return
     }
     error.value = apiErrorMessage(e, 'Could not save visit')
@@ -164,122 +319,219 @@ async function saveVisit() {
     <div class="visit-top">
       <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">←</button>
       <h2 class="screen-title">{{ t('newVisitTitle') }}</h2>
-      <span class="van-chip-mini">{{ t('vanNow') }} · {{ trip.vanFullLeft }}</span>
     </div>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
-    <div class="field-tight">
+    <div v-if="showCustomerSearch" class="visit-customer-search" :class="{ 'is-open': showSuggestions }">
       <label>{{ t('routeCustomers') }}</label>
-      <button type="button" class="link-btn" @click="showSearch = !showSearch">{{ t('searchOther') }}</button>
+      <div class="visit-search-wrap">
+        <input
+          v-model="q"
+          type="search"
+          inputmode="search"
+          autocomplete="off"
+          :placeholder="t('customerSearchPlaceholder')"
+          class="visit-search"
+          @focus="onSearchFocus"
+          @blur="onSearchBlur"
+        />
+        <div v-if="showSuggestions" class="visit-customer-results" role="listbox">
+          <button
+            v-for="c in filteredCustomers"
+            :key="c.id"
+            type="button"
+            class="visit-customer-row"
+            @mousedown.prevent
+            @click="selectCustomer(c)"
+          >
+            <PaAvatar :name="c.name" :photo="c.avatarPath" size="sm" />
+            <div class="visit-customer-main">
+              <strong>{{ c.name }}</strong>
+              <small>
+                <span class="visit-row-phone">{{ formatPhone(c.phone) }}</span>
+                <span v-if="c.cityArea"> · {{ c.cityArea }}</span>
+              </small>
+            </div>
+            <div v-if="Number(c.outstanding || 0) > 0" class="visit-customer-due warn">
+              {{ inr(c.outstanding) }}
+            </div>
+          </button>
+          <p v-if="q.trim() && !filteredCustomers.length" class="muted visit-customer-empty">
+            {{ t('noCustomerMatch') }}
+          </p>
+        </div>
+      </div>
     </div>
-    <p class="muted" style="font-size: 0.72rem; margin: 0 0 0.35rem">{{ t('routeHint') }}</p>
-    <input v-if="showSearch" v-model="q" type="search" placeholder="Search…" style="margin-bottom: 0.45rem" />
-    <div class="route-list-scroll">
+
+    <div v-else class="deliver-parties field-customer-card">
+      <div class="deliver-party deliver-party-customer">
+        <PaAvatar :name="selectedCustomer.name" :photo="selectedCustomer.avatarPath" size="md" />
+        <div class="deliver-party-text">
+          <strong>{{ selectedCustomer.name }}</strong>
+          <span class="visit-selected-phone">{{ formatPhone(selectedCustomer.phone) }}</span>
+          <small>
+            {{ t('moneyDue') }}
+            <b class="warn">{{ inr(customerDue) }}</b>
+            <span v-if="selectedCustomer.cityArea"> · {{ selectedCustomer.cityArea }}</span>
+          </small>
+        </div>
+        <button type="button" class="link-btn" @click="clearCustomer">{{ t('changeCustomer') }}</button>
+      </div>
+    </div>
+
+    <div class="field field-products">
+      <div v-for="line in lines" :key="line.uid" class="visit-line-card">
+        <button
+          type="button"
+          class="visit-line-close"
+          title="Remove product"
+          :aria-label="`Remove ${line.name}`"
+          @click="removeLine(line.uid)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
+            />
+          </svg>
+        </button>
+        <div class="visit-line-row">
+          <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
+          <div class="visit-line-name">
+            <strong>{{ line.name }}</strong>
+            <small>₹{{ line.rate }}</small>
+          </div>
+          <div class="visit-qty-box">
+            <span class="dm-col-label" v-html="t('diyaLabel')" />
+            <div class="h-stepper" aria-label="Given qty">
+              <button type="button" aria-label="Decrease given" @click="adjust(line, 'qtyDiya', -1)">−</button>
+              <strong class="stepper-val">{{ line.qtyDiya }}</strong>
+              <button
+                type="button"
+                aria-label="Increase given"
+                :disabled="!canIncreaseGiven(line)"
+                @click="adjust(line, 'qtyDiya', 1)"
+              >
+                +
+              </button>
+            </div>
+          </div>
+          <div v-if="allowsEmpty(line)" class="visit-qty-box">
+            <span class="dm-col-label" v-html="t('milaLabel')" />
+            <div class="h-stepper" aria-label="Empty qty">
+              <button type="button" aria-label="Decrease empty" @click="adjust(line, 'qtyMila', -1)">−</button>
+              <strong class="stepper-val">{{ line.qtyMila }}</strong>
+              <button type="button" aria-label="Increase empty" @click="adjust(line, 'qtyMila', 1)">+</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p v-if="!lines.length" class="add-bill-empty">{{ t('noProductsYet') }}</p>
+
       <button
-        v-for="c in filteredCustomers"
-        :key="c.id"
+        v-if="availableProducts.length"
         type="button"
-        class="route-chip"
-        :class="{ active: selectedCustomer?.id === c.id }"
-        @click="selectCustomer(c)"
+        class="btn btn-ghost btn-sm add-prod-btn"
+        @click="openPicker"
       >
-        {{ c.name }}
+        {{ addProductLabel }}
       </button>
     </div>
 
-    <div v-if="selectedCustomer" class="balance-compact">
-      <div class="balance-compact-top">
-        <div style="display: flex; gap: 0.45rem; align-items: center">
-          <PaAvatar :name="selectedCustomer.name" size="sm" />
-          <div>
-            <strong>{{ selectedCustomer.name }}</strong>
-            <small class="muted">{{ selectedCustomer.cityArea || selectedCustomer.phone || '—' }}</small>
-          </div>
-        </div>
-        <button type="button" class="link-btn" @click="balanceOpen = !balanceOpen">{{ t('checkBalance') }}</button>
-      </div>
-      <div class="balance-kpis">
-        <div><span>{{ t('moneyDue') }}</span><strong>₹{{ selectedCustomer.outstanding ?? selectedCustomer.balance ?? 0 }}</strong></div>
-        <div><span>{{ t('emptyJars') }}</span><strong>{{ selectedCustomer.emptyJars ?? 0 }}</strong></div>
-      </div>
-      <p v-if="balanceOpen" class="muted" style="font-size: 0.72rem; margin: 0.35rem 0 0">{{ t('balanceNote') }}</p>
-    </div>
-
-    <div class="field-tight" style="margin-top: 0.75rem">
-      <label>{{ t('productsDiyaMila') }}</label>
-      <button type="button" class="link-btn" @click="showPicker = !showPicker">{{ t('selectProducts') }}</button>
-    </div>
-    <p class="muted" style="font-size: 0.72rem">{{ t('dmLegend') }}</p>
-    <div v-if="showPicker" class="prod-picker">
-      <button
-        v-for="p in products"
-        :key="p.id"
-        type="button"
-        class="prod-pick"
-        :class="{ 'is-selected': pickIds[p.id] }"
-        @click="pickIds[p.id] = !pickIds[p.id]"
-      >
-        {{ p.name }}
-      </button>
-      <button type="button" class="btn btn-primary btn-sm" style="grid-column: 1 / -1" @click="addPicked">
-        {{ t('addSelected') }}
-      </button>
-    </div>
-
-    <div v-for="(line, idx) in lines" :key="line.productId" class="dm-row">
-      <div class="dm-label">
-        <strong>{{ line.name }}</strong>
-        <small>₹{{ line.rate }}</small>
-      </div>
-      <div class="dm-cols">
+    <div class="deliver-pay">
+      <div class="deliver-pay-head">
         <div>
-          <span class="dm-col-label" v-html="t('diyaLabel')" />
-          <div class="stepper">
-            <button type="button" @click="adjust(line, 'qtyDiya', -1)">−</button>
-            <strong>{{ line.qtyDiya }}</strong>
-            <button type="button" @click="adjust(line, 'qtyDiya', 1)">+</button>
-          </div>
+          <span class="deliver-pay-kicker">{{ t('thisBill') }}</span>
+          <strong class="deliver-pay-total">{{ inr(billTotal) }}</strong>
         </div>
-        <div>
-          <span class="dm-col-label" v-html="t('milaLabel')" />
-          <div class="stepper">
-            <button type="button" @click="adjust(line, 'qtyMila', -1)">−</button>
-            <strong>{{ line.qtyMila }}</strong>
-            <button type="button" @click="adjust(line, 'qtyMila', 1)">+</button>
-          </div>
+        <div class="deliver-pay-due">
+          <span class="deliver-pay-kicker">{{ t('priorDue') }}</span>
+          <strong class="warn">{{ inr(customerDue) }}</strong>
         </div>
       </div>
-      <button type="button" class="line-remove" @click="removeLine(idx)">×</button>
-    </div>
 
-    <div class="sale-total-bar" style="margin-top: 0.65rem">
-      <span>{{ t('billable') }}</span>
-      <strong>₹{{ billTotal }}</strong>
-    </div>
+      <div class="deliver-pay-methods" role="radiogroup" :aria-label="t('payment')">
+        <button
+          v-for="m in payModes"
+          :key="m.id"
+          type="button"
+          role="radio"
+          class="deliver-pay-method"
+          :class="{ active: mode === m.id }"
+          :aria-checked="mode === m.id ? 'true' : 'false'"
+          @click="setMode(m.id)"
+        >
+          <span class="deliver-pay-method-ico" aria-hidden="true">{{ m.ico }}</span>
+          <span>{{ m.label }}</span>
+        </button>
+      </div>
 
-    <div class="form-field" style="margin-top: 0.65rem">
-      <label>{{ t('payment') }}</label>
-      <div class="modes modes-tight">
-        <button type="button" :class="{ active: mode === 'CASH' }" @click="setMode('CASH')">Cash</button>
-        <button type="button" :class="{ active: mode === 'UPI' }" @click="setMode('UPI')">UPI</button>
-        <button type="button" :class="{ active: mode === 'BANK' }" @click="setMode('BANK')">Bank</button>
-        <button type="button" :class="{ active: mode === 'CREDIT' }" @click="setMode('CREDIT')">Credit</button>
+      <div class="deliver-tender">
+        <label for="field-amount-collected">{{ t('amountCollected') }}</label>
+        <div class="deliver-tender-input">
+          <span aria-hidden="true">₹</span>
+          <input
+            id="field-amount-collected"
+            :value="paidDisplay"
+            type="number"
+            min="0"
+            inputmode="numeric"
+            placeholder="0"
+            @input="onPaidInput"
+          />
+        </div>
       </div>
     </div>
-    <div class="form-field">
-      <label>{{ t('amountPaid') }}</label>
-      <input v-model.number="amountPaid" type="number" min="0" />
-    </div>
+
     <div class="form-field">
       <label>{{ t('remarks') }}</label>
-      <input v-model="remarks" type="text" />
+      <input v-model="remarks" type="text" :placeholder="t('remarksPlaceholder')" />
     </div>
 
-    <div class="sticky-cta">
+    <div class="visit-save-cta">
       <button type="button" class="full-btn" :disabled="saving" @click="saveVisit">
         {{ saving ? '…' : t('saveVisit') }}
       </button>
-      <p class="muted" style="text-align: center; font-size: 0.72rem; margin: 0.35rem 0 0">{{ t('offlineHint') }}</p>
+    </div>
+
+    <div v-if="showPicker" class="field-picker-sheet" @click.self="closePicker">
+      <div class="field-picker-panel" role="dialog" aria-modal="true" :aria-label="t('selectProducts')">
+        <div class="bottom-sheet-handle" />
+        <div class="prod-picker-head">
+          <p class="prod-picker-label">{{ t('selectProducts') }}</p>
+          <span class="prod-picker-count">{{ lines.length }} on bill</span>
+        </div>
+        <div class="field-picker-grid">
+          <button
+            v-for="p in vanProducts"
+            :key="p.id"
+            type="button"
+            class="field-pick"
+            :class="{
+              'is-selected': lines.some((l) => l.productId === p.id),
+              'is-used': lines.some((l) => l.productId === p.id),
+            }"
+            :disabled="!canPickProduct(p)"
+            @click="pickProduct(p)"
+          >
+            <img :src="productIcon(p)" alt="" />
+            <strong>{{ p.name }}</strong>
+            <span>₹{{ p.defaultRate ?? p.rate }} · {{ pickerStockLabel(p) }}</span>
+          </button>
+          <p v-if="!vanProducts.length" class="muted" style="grid-column: 1 / -1; text-align: center; margin: 0.75rem 0">
+            {{ t('noVanProducts') }}
+          </p>
+        </div>
+        <div class="prod-picker-actions">
+          <span />
+          <button type="button" class="btn btn-primary btn-sm" @click="closePicker">{{ t('done') }}</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

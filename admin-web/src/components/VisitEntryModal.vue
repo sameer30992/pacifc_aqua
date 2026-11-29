@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import PaAvatar from '@/components/PaAvatar.vue'
+import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -66,7 +67,15 @@ function productIcon(p) {
   return p.imagePath.startsWith('/') ? p.imagePath : `/${p.imagePath}`
 }
 
+function allowsEmpty(line) {
+  return productAllowsEmpty(productById(line.productId))
+}
+
 function stepQty(line, field, delta) {
+  if (field === 'qtyMila' && !allowsEmpty(line)) {
+    line.qtyMila = 0
+    return
+  }
   line[field] = Math.max(0, (Number(line[field]) || 0) + delta)
 }
 
@@ -110,6 +119,9 @@ function togglePick(id) {
       qtyMila: 0,
     },
   ]
+  // Non-jar products never carry empty qty
+  const added = lines.value[lines.value.length - 1]
+  if (!productAllowsEmpty(productById(id))) added.qtyMila = 0
   pickSelected.value = new Set(pickSelected.value).add(id)
   if (!availableProducts.value.length) {
     showPicker.value = false
@@ -224,26 +236,23 @@ watch(
               <div class="dm-qty">
                 <div class="stepper">
                   <button type="button" @click="stepQty(line, 'qtyDiya', -1)">−</button>
-                  <input
-                    v-model.number="line.qtyDiya"
-                    type="number"
-                    min="0"
+                  <strong
+                    class="stepper-val"
                     :aria-label="`${productById(line.productId)?.name || 'Product'} given`"
-                  />
+                  >{{ line.qtyDiya }}</strong>
                   <button type="button" @click="stepQty(line, 'qtyDiya', 1)">+</button>
                 </div>
               </div>
               <div class="dm-qty">
-                <div class="stepper">
+                <div v-if="allowsEmpty(line)" class="stepper">
                   <button type="button" @click="stepQty(line, 'qtyMila', -1)">−</button>
-                  <input
-                    v-model.number="line.qtyMila"
-                    type="number"
-                    min="0"
+                  <strong
+                    class="stepper-val"
                     :aria-label="`${productById(line.productId)?.name || 'Product'} empty`"
-                  />
+                  >{{ line.qtyMila }}</strong>
                   <button type="button" @click="stepQty(line, 'qtyMila', 1)">+</button>
                 </div>
+                <span v-else class="dm-empty-na" title="Empty return only for jars">—</span>
               </div>
               <button
                 type="button"

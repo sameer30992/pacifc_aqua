@@ -12,6 +12,7 @@ import com.pacificaqua.plant.PlantDtos.*;
 import com.pacificaqua.repo.PlantTripRepository;
 import com.pacificaqua.repo.ProductRepository;
 import com.pacificaqua.repo.UserRepository;
+import com.pacificaqua.repo.VisitRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -28,11 +29,17 @@ public class PlantService {
   private final PlantTripRepository trips;
   private final ProductRepository products;
   private final UserRepository users;
+  private final VisitRepository visits;
 
-  public PlantService(PlantTripRepository trips, ProductRepository products, UserRepository users) {
+  public PlantService(
+      PlantTripRepository trips,
+      ProductRepository products,
+      UserRepository users,
+      VisitRepository visits) {
     this.trips = trips;
     this.products = products;
     this.users = users;
+    this.visits = visits;
   }
 
   @Transactional(readOnly = true)
@@ -64,13 +71,36 @@ public class PlantService {
     return new PlantSummary(jarInPlant, lifted, delivered, empties);
   }
 
-  @Transactional(readOnly = true)
+  @Transactional
   public TripResponse openMine() {
     UserPrincipal me = SecurityUtils.requireUser();
     return trips
         .findFirstByHelperIdAndStatusOrderByStartedAtDesc(me.getId(), PlantTripStatus.LOADED)
-        .map(this::toDto)
+        .map(trip -> toDto(syncVanFromVisits(trip)))
         .orElse(null);
+  }
+
+  /** Rebuild delivered/empties on open trip from active visits since trip start. */
+  private PlantTrip syncVanFromVisits(PlantTrip trip) {
+    Map<Long, long[]> byProduct = new HashMap<>();
+    for (Object[] row : visits.sumGivenEmptyByProductSince(trip.getHelperId(), trip.getStartedAt())) {
+      Long productId = (Long) row[0];
+      long diya = ((Number) row[1]).longValue();
+      long mila = ((Number) row[2]).longValue();
+      byProduct.put(productId, new long[] {diya, mila});
+    }
+    boolean changed = false;
+    for (PlantTripLine line : trip.getLines()) {
+      long[] sums = byProduct.getOrDefault(line.getProductId(), new long[] {0, 0});
+      int delivered = (int) Math.min(line.getQtyLifted(), Math.max(0, sums[0]));
+      int empties = (int) Math.max(0, sums[1]);
+      if (line.getQtyDelivered() != delivered || line.getQtyEmpties() != empties) {
+        line.setQtyDelivered(delivered);
+        line.setQtyEmpties(empties);
+        changed = true;
+      }
+    }
+    return changed ? trips.save(trip) : trip;
   }
 
   @Transactional

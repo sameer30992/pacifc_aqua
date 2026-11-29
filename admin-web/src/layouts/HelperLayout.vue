@@ -21,6 +21,7 @@ const sheet = ref({ open: false, title: '', message: '', onConfirm: null })
 const toast = ref({ open: false, title: '', sub: '', kind: 'is-success' })
 let toastTimer = null
 let pollTimer = null
+let ordersReady = false
 
 const hideNav = computed(() => !!route.meta.hideNav)
 const activeTab = computed(() => route.meta.tab || '')
@@ -32,7 +33,7 @@ const syncClass = computed(() => {
   if (s === 'pending') return 'is-pending'
   if (s === 'syncing') return 'is-syncing'
   if (s === 'done') return 'is-done'
-  return 'is-idle'
+  return 'is-idle' // CSS hides cloud when nothing pending
 })
 
 function showGlassToast(title, sub = '', kind = 'is-success') {
@@ -95,9 +96,17 @@ function onOnline() {
 watch(
   () => inbox.unreadCount,
   (n, prev) => {
+    if (!ordersReady) return
     if (n > (prev || 0) && inbox.latestUnread) {
       const o = inbox.latestUnread
-      showGlassToast(t('newOrderToast'), o.customerName || '', 'is-success')
+      const lines = (o.lines || [])
+        .map((l) => `${l.qty || 1} ${l.productName || ''}`.trim())
+        .filter(Boolean)
+        .join(' · ')
+      const sub = [o.customerName, lines, o.priority === 'URGENT' ? t('orderUrgent') : '']
+        .filter(Boolean)
+        .join(' · ')
+      showGlassToast(t('newOrderToast'), sub, 'is-success')
     }
   },
 )
@@ -105,6 +114,7 @@ watch(
 onMounted(async () => {
   await trip.refreshFromServer()
   await inbox.refresh()
+  ordersReady = true
   connectOrderNotifications(auth.user?.id)
   pollTimer = setInterval(() => inbox.refresh(), 25000)
   window.addEventListener('focus', onFocusRefresh)
@@ -133,27 +143,50 @@ watch(
     <div class="phone-inner" :class="{ 'nav-hidden': hideNav }">
       <header id="phoneHeader" class="phone-header">
         <div class="phone-brand">
-          <img src="/assets/brand/pacific-aqua-logo.png" alt="" width="28" height="28" />
-          <div>
-            <strong>Pacific Aqua</strong>
-            <small id="greeting">{{ greeting }}</small>
+          <img
+            class="phone-brand-logo"
+            src="/assets/brand/pacific-aqua-logo.png"
+            alt="Pacific Aqua"
+            width="36"
+            height="36"
+          />
+          <div class="phone-brand-text">
+            <small>Pacific Aqua</small>
+            <strong id="greeting">{{ greeting }}</strong>
           </div>
         </div>
-        <div class="phone-header-actions">
+        <div class="header-actions">
           <button
             type="button"
-            class="sync-pill"
+            class="sync-btn"
             :class="syncClass"
             :title="t('syncStatus')"
+            :aria-label="t('syncStatus')"
             @click="retrySync"
           >
-            <span v-if="sync.pendingCount" class="sync-count">{{ sync.pendingCount }}</span>
-            <span class="sync-label">{{
-              sync.status === 'syncing' ? '…' : sync.pendingCount ? 'Sync' : 'OK'
-            }}</span>
+            <span class="sync-state sync-state-idle" aria-hidden="true">
+              <svg class="sync-ico" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M7.2 17.2h9.1a3.55 3.55 0 0 0 .55-7.05 4.85 4.85 0 0 0-9.35-1.35A3.35 3.35 0 0 0 7.2 17.2Z"
+                  stroke="currentColor"
+                  stroke-width="1.85"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M12 14.6V9.4M12 9.4l-2.15 2.15M12 9.4l2.15 2.15"
+                  stroke="currentColor"
+                  stroke-width="1.85"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span v-if="sync.pendingCount" class="sync-count">{{ sync.pendingCount }}</span>
+            </span>
           </button>
-          <button type="button" class="lang-chip" @click="toggleLang">{{ t('langBtn') }}</button>
-          <PaAvatar :name="auth.user?.name" :src="auth.user?.avatarPath" size="sm" />
+          <button type="button" class="lang-btn" @click="toggleLang">{{ t('langBtn') }}</button>
+          <button type="button" class="phone-profile-btn" aria-label="Profile">
+            <PaAvatar :name="auth.user?.name" :src="auth.user?.avatarPath" size="sm" />
+          </button>
         </div>
       </header>
 
@@ -161,19 +194,22 @@ watch(
         <router-view />
       </div>
 
-      <div v-if="toast.open" class="glass-toast" :class="toast.kind">
-        <strong>{{ toast.title }}</strong>
-        <small v-if="toast.sub">{{ toast.sub }}</small>
+      <div v-if="toast.open" class="glass-toast" :class="toast.kind" role="status">
+        <div>
+          <strong>{{ toast.title }}</strong>
+          <small v-if="toast.sub">{{ toast.sub }}</small>
+        </div>
       </div>
 
-      <div v-if="sheet.open" class="bottom-sheet" @click.self="closeSheet">
+      <div v-if="sheet.open" class="bottom-sheet">
+        <div class="bottom-sheet-backdrop" @click="closeSheet" />
         <div class="bottom-sheet-panel" role="dialog" aria-modal="true">
           <div class="bottom-sheet-handle" />
           <h3>{{ sheet.title }}</h3>
           <p>{{ sheet.message }}</p>
           <div class="bottom-sheet-actions">
-            <button type="button" class="btn btn-ghost" @click="closeSheet">{{ t('cancel') }}</button>
-            <button type="button" class="btn btn-primary" @click="confirmSheet">{{ t('continue') }}</button>
+            <button type="button" class="ghost-full" @click="closeSheet">{{ t('cancel') }}</button>
+            <button type="button" class="full-btn" @click="confirmSheet">{{ t('continue') }}</button>
           </div>
         </div>
       </div>
@@ -242,128 +278,14 @@ watch(
 }
 .phone-header {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.65rem 0.85rem;
-  border-bottom: 1px solid rgba(124, 108, 240, 0.12);
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(12px);
-}
-.phone-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  min-width: 0;
-}
-.phone-brand strong {
-  display: block;
-  font-size: 0.88rem;
-  line-height: 1.1;
-}
-.phone-brand small {
-  display: block;
-  color: var(--muted, #6b6280);
-  font-size: 0.72rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 11rem;
-}
-.phone-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-.sync-pill {
-  border: 1px solid rgba(124, 108, 240, 0.2);
-  border-radius: 999px;
-  background: #fff;
-  padding: 0.25rem 0.55rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  cursor: pointer;
-}
-.sync-pill.is-pending {
-  color: #b45309;
-  border-color: rgba(180, 83, 9, 0.35);
-}
-.sync-pill.is-syncing {
-  color: var(--primary, #7c6cf0);
-}
-.lang-chip {
-  border: 1px solid rgba(124, 108, 240, 0.2);
-  border-radius: 999px;
-  background: #fff;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  cursor: pointer;
 }
 .phone-body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 0.75rem 0.85rem 5.5rem;
+  padding: 0.85rem 0.85rem 5.5rem;
 }
 .phone-inner.nav-hidden .phone-body {
   padding-bottom: 1rem;
-}
-.glass-toast {
-  position: absolute;
-  left: 0.85rem;
-  right: 0.85rem;
-  bottom: 5.2rem;
-  z-index: 30;
-  padding: 0.7rem 0.85rem;
-  border-radius: 0.85rem;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(124, 108, 240, 0.18);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
-  display: grid;
-  gap: 0.15rem;
-}
-.phone-inner.nav-hidden .glass-toast {
-  bottom: 1rem;
-}
-.glass-toast.is-success strong {
-  color: #047857;
-}
-.glass-toast.is-error strong {
-  color: #be123c;
-}
-.glass-toast small {
-  color: var(--muted, #6b6280);
-  font-weight: 600;
-}
-.bottom-sheet {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  background: rgba(45, 30, 90, 0.35);
-  display: grid;
-  align-items: end;
-}
-.bottom-sheet-panel {
-  background: #fff;
-  border-radius: 1.1rem 1.1rem 0 0;
-  padding: 0.75rem 1rem 1.1rem;
-}
-.bottom-sheet-handle {
-  width: 2.5rem;
-  height: 0.28rem;
-  border-radius: 999px;
-  background: #d4d0e4;
-  margin: 0.15rem auto 0.75rem;
-}
-.bottom-sheet-actions {
-  display: flex;
-  gap: 0.5rem;
-  justify-content: flex-end;
-  margin-top: 0.85rem;
 }
 </style>

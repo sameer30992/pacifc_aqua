@@ -8,6 +8,7 @@ import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
 import PaAvatar from '@/components/PaAvatar.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
+import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
 
@@ -397,11 +398,15 @@ async function addVisit() {
   try {
     const lines = visitForm.lines
       .filter((l) => l.productId && (l.qtyDiya > 0 || l.qtyMila > 0))
-      .map((l) => ({
-        productId: l.productId,
-        qtyDiya: l.qtyDiya,
-        qtyMila: l.qtyMila,
-      }))
+      .map((l) => {
+        const product = products.value.find((p) => p.id === l.productId)
+        return {
+          productId: l.productId,
+          qtyDiya: l.qtyDiya,
+          qtyMila: productAllowsEmpty(product) ? l.qtyMila : 0,
+        }
+      })
+      .filter((l) => l.qtyDiya > 0 || l.qtyMila > 0)
     if (!lines.length && !(visitForm.amountPaid > 0)) {
       error.value = 'Add at least one product or payment'
       return

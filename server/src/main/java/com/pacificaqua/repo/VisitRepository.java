@@ -100,4 +100,16 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
   long countByStatusAndVisitAtGreaterThanEqualAndVisitAtLessThan(VisitStatus status, Instant from, Instant to);
 
   List<Visit> findTop8ByStatusOrderByVisitAtDesc(VisitStatus status);
+
+  @Query("""
+      select vl.productId, coalesce(sum(vl.qtyDiya), 0), coalesce(sum(vl.qtyMila), 0)
+      from Visit v join v.lines vl
+      where v.helperId = :helperId
+        and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.visitAt >= :from
+      group by vl.productId
+      """)
+  List<Object[]> sumGivenEmptyByProductSince(
+      @Param("helperId") Long helperId,
+      @Param("from") Instant from);
 }

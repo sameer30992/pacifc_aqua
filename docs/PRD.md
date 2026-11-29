@@ -457,7 +457,7 @@ name, phone, email, role, routeIds, active
 1. Visit/invoice numbers unique and monotonic.  
 2. `paymentStatus` from amount paid vs total (Pending / Partial / Paid).  
 3. Amount paid cannot exceed total.  
-4. Empty-jar balance: prior empties + diya − mila (confirm exact jar cycle with owner).  
+4. Empty-jar balance: prior empties + diya − mila (confirm exact jar cycle with owner). Empty (mila) is only for returnable jars (`unit=jar`); bottles, pouches, and accessories cannot record empty returns.  
 5. Money outstanding: prior due + billable − collected.  
 6. Voided visits excluded from revenue KPIs; kept for audit.  
 7. Helpers see own visits (+ assigned orders); Admin sees all.  

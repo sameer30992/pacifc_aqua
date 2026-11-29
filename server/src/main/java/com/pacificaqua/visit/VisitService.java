@@ -7,6 +7,8 @@ import com.pacificaqua.domain.*;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.VisitStatus;
+import com.pacificaqua.domain.enums.PlantTripStatus;
+import com.pacificaqua.product.ProductRules;
 import com.pacificaqua.repo.*;
 import com.pacificaqua.visit.VisitDtos.*;
 import jakarta.persistence.EntityManager;
@@ -35,6 +37,7 @@ public class VisitService {
   private final CustomerRepository customers;
   private final ProductRepository products;
   private final UserRepository users;
+  private final PlantTripRepository plantTrips;
 
   @PersistenceContext
   private EntityManager em;
@@ -44,12 +47,14 @@ public class VisitService {
       PaymentRepository payments,
       CustomerRepository customers,
       ProductRepository products,
-      UserRepository users) {
+      UserRepository users,
+      PlantTripRepository plantTrips) {
     this.visits = visits;
     this.payments = payments;
     this.customers = customers;
     this.products = products;
     this.users = users;
+    this.plantTrips = plantTrips;
   }
 
   @Transactional(readOnly = true)
@@ -101,7 +106,16 @@ public class VisitService {
     visit.setCreatedBy(me.getId());
     visit.setUpdatedBy(visit.getCreatedBy());
 
+    PlantTrip openTrip = plantTrips
+        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(helperId, PlantTripStatus.LOADED)
+        .orElse(null);
+    if (openTrip != null) {
+      // Rebuild delivered from active visits so van stock reflects earlier drops on this trip
+      openTrip = rebuildVanFromVisits(openTrip);
+    }
+
     BigDecimal total = BigDecimal.ZERO;
+    Map<Long, Integer> reservedOnBill = new HashMap<>();
     for (LineRequest lineReq : req.lines()) {
       if (lineReq.qtyDiya() < 0 || lineReq.qtyMila() < 0) {
         throw ApiException.badRequest("Quantities cannot be negative");
@@ -111,18 +125,32 @@ public class VisitService {
       }
       Product product = products.findById(lineReq.productId())
           .orElseThrow(() -> ApiException.notFound("Product not found: " + lineReq.productId()));
+      int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
+      if (qtyMila > 0 && !ProductRules.allowsEmptyReturn(product)) {
+        throw ApiException.badRequest(
+            "Empty return is only for jars · not allowed for " + product.getName());
+      }
+      if (!ProductRules.allowsEmptyReturn(product)) {
+        qtyMila = 0;
+      }
+      int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
+      if (qtyDiya > 0 && openTrip != null) {
+        int reserved = reservedOnBill.getOrDefault(product.getId(), 0);
+        assertVanHasStock(openTrip, product, qtyDiya + reserved);
+        reservedOnBill.put(product.getId(), reserved + qtyDiya);
+      }
       VisitLine line = new VisitLine();
       line.setProductId(product.getId());
       line.setProductNameSnap(product.getName());
       line.setRateSnap(product.getDefaultRate());
-      line.setQtyDiya(lineReq.qtyDiya());
-      line.setQtyMila(lineReq.qtyMila());
-      BigDecimal lineAmount = product.getDefaultRate().multiply(BigDecimal.valueOf(lineReq.qtyDiya()));
+      line.setQtyDiya(qtyDiya);
+      line.setQtyMila(qtyMila);
+      BigDecimal lineAmount = product.getDefaultRate().multiply(BigDecimal.valueOf(qtyDiya));
       line.setLineAmount(lineAmount);
       total = total.add(lineAmount);
       visit.addLine(line);
-      if (lineReq.qtyDiya() > 0) {
-        product.setStock(Math.max(0, product.getStock() - lineReq.qtyDiya()));
+      if (qtyDiya > 0) {
+        product.setStock(Math.max(0, product.getStock() - qtyDiya));
       }
     }
 
@@ -144,6 +172,10 @@ public class VisitService {
       payment.setPaidAt(saved.getVisitAt());
       payment.setRecordedBy(saved.getCreatedBy());
       payments.save(payment);
+    }
+    if (openTrip != null) {
+      applyVanDelivery(openTrip, saved.getLines(), 1);
+      plantTrips.save(openTrip);
     }
     return toDto(saved);
   }
@@ -176,10 +208,79 @@ public class VisitService {
   @Transactional
   public VisitResponse voidVisit(Long id, VoidRequest req) {
     Visit visit = visits.findById(id).orElseThrow(() -> ApiException.notFound("Visit not found"));
+    if (visit.getStatus() == VisitStatus.VOID) {
+      return toDto(visit);
+    }
     visit.setStatus(VisitStatus.VOID);
     visit.setVoidReason(req.reason());
     visit.setUpdatedBy(SecurityUtils.requireUser().getId());
+    plantTrips
+        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(visit.getHelperId(), PlantTripStatus.LOADED)
+        .ifPresent(trip -> {
+          applyVanDelivery(trip, visit.getLines(), -1);
+          plantTrips.save(trip);
+        });
     return toDto(visits.save(visit));
+  }
+
+  /**
+   * Recompute qtyDelivered / qtyEmpties from active visits since trip start.
+   * Fixes open trips where earlier visits never reduced van stock.
+   */
+  private PlantTrip rebuildVanFromVisits(PlantTrip trip) {
+    Map<Long, long[]> byProduct = new HashMap<>();
+    for (Object[] row : visits.sumGivenEmptyByProductSince(trip.getHelperId(), trip.getStartedAt())) {
+      Long productId = (Long) row[0];
+      long diya = ((Number) row[1]).longValue();
+      long mila = ((Number) row[2]).longValue();
+      byProduct.put(productId, new long[] {diya, mila});
+    }
+    boolean changed = false;
+    for (PlantTripLine line : trip.getLines()) {
+      long[] sums = byProduct.getOrDefault(line.getProductId(), new long[] {0, 0});
+      int delivered = (int) Math.min(line.getQtyLifted(), Math.max(0, sums[0]));
+      int empties = (int) Math.max(0, sums[1]);
+      if (line.getQtyDelivered() != delivered || line.getQtyEmpties() != empties) {
+        line.setQtyDelivered(delivered);
+        line.setQtyEmpties(empties);
+        changed = true;
+      }
+    }
+    return changed ? plantTrips.save(trip) : trip;
+  }
+
+  private void assertVanHasStock(PlantTrip trip, Product product, int qtyNeeded) {
+    PlantTripLine tripLine = trip.getLines().stream()
+        .filter(l -> product.getId().equals(l.getProductId()))
+        .findFirst()
+        .orElse(null);
+    if (tripLine == null) {
+      throw ApiException.badRequest(product.getName() + " was not loaded on this trip");
+    }
+    int left = Math.max(0, tripLine.getQtyLifted() - tripLine.getQtyDelivered());
+    if (qtyNeeded > left) {
+      throw ApiException.badRequest(
+          "Only " + left + " " + product.getName() + " left in van");
+    }
+  }
+
+  /** sign +1 on deliver, -1 on void — updates open trip van stock. */
+  private void applyVanDelivery(PlantTrip trip, List<VisitLine> visitLines, int sign) {
+    if (trip == null || visitLines == null || visitLines.isEmpty()) return;
+    for (VisitLine vl : visitLines) {
+      int diya = vl.getQtyDiya() == null ? 0 : vl.getQtyDiya();
+      int mila = vl.getQtyMila() == null ? 0 : vl.getQtyMila();
+      if (diya == 0 && mila == 0) continue;
+      PlantTripLine tripLine = trip.getLines().stream()
+          .filter(l -> vl.getProductId().equals(l.getProductId()))
+          .findFirst()
+          .orElse(null);
+      if (tripLine == null) continue;
+      int nextDelivered = Math.max(0, tripLine.getQtyDelivered() + (sign * diya));
+      tripLine.setQtyDelivered(Math.min(tripLine.getQtyLifted(), nextDelivered));
+      int nextEmpties = Math.max(0, tripLine.getQtyEmpties() + (sign * mila));
+      tripLine.setQtyEmpties(nextEmpties);
+    }
   }
 
   private String nextVisitNo() {

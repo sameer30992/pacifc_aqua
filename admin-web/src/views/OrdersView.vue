@@ -9,6 +9,7 @@ import IosDateRangeField from '@/components/IosDateRangeField.vue'
 import IosSelectField from '@/components/IosSelectField.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
+import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
 const allRows = ref([])
@@ -563,11 +564,13 @@ async function saveDeliver() {
   if (!o) return
   const lines = deliverLines.value
     .filter((l) => l.productId && ((Number(l.qtyDiya) || 0) > 0 || (Number(l.qtyMila) || 0) > 0))
-    .map((l) => ({
-      productId: l.productId,
-      qtyDiya: Math.max(0, Number(l.qtyDiya) || 0),
-      qtyMila: Math.max(0, Number(l.qtyMila) || 0),
-    }))
+    .map((l) => {
+      const product = products.value.find((p) => p.id === l.productId)
+      const qtyDiya = Math.max(0, Number(l.qtyDiya) || 0)
+      const qtyMila = productAllowsEmpty(product) ? Math.max(0, Number(l.qtyMila) || 0) : 0
+      return { productId: l.productId, qtyDiya, qtyMila }
+    })
+    .filter((l) => l.qtyDiya > 0 || l.qtyMila > 0)
   if (!lines.length) {
     deliverError.value = 'Add at least one product with Given or Empty qty'
     return
@@ -914,7 +917,10 @@ onUnmounted(() => {
           <div class="dm-qty">
             <div class="stepper">
               <button type="button" @click="stepQty(line, -1)">−</button>
-              <input v-model.number="line.qty" type="number" min="1" :aria-label="`${productById(line.productId)?.name || 'Product'} qty`" />
+              <strong
+                class="stepper-val"
+                :aria-label="`${productById(line.productId)?.name || 'Product'} qty`"
+              >{{ line.qty }}</strong>
               <button type="button" @click="stepQty(line, 1)">+</button>
             </div>
           </div>

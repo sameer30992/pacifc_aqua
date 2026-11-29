@@ -1,8 +1,10 @@
 <script setup>
-import { computed, inject, reactive, ref } from 'vue'
+import { computed, inject, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { apiErrorMessage } from '@/utils/apiError'
+import { productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const trip = useTripStore()
@@ -13,17 +15,47 @@ const empties = ref(trip.emptiesInVan || 0)
 const notes = ref('')
 const error = ref('')
 const saving = ref(false)
+const productById = reactive({})
 
-trip.lines.forEach((l) => {
-  const expected = Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
-  returns[l.productId] = expected
+function expectedFor(l) {
+  return Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
+}
+
+function syncReturnsFromTrip() {
+  Object.keys(returns).forEach((k) => delete returns[k])
+  trip.lines.forEach((l) => {
+    returns[l.productId] = expectedFor(l)
+  })
+  empties.value = trip.emptiesInVan || 0
+}
+
+syncReturnsFromTrip()
+
+onMounted(async () => {
+  await trip.refreshFromServer()
+  syncReturnsFromTrip()
+  try {
+    const { data } = await http.get('/products', { params: { activeOnly: true } })
+    ;(data || []).forEach((p) => {
+      productById[p.id] = p
+    })
+  } catch {
+    /* icons fall back */
+  }
 })
 
-const loadedLabel = computed(() =>
-  trip.lines.map((l) => `${l.qtyLifted} ${l.productName}`).join(' · ') || '—',
-)
-const givenLabel = computed(() =>
-  trip.lines.map((l) => `${l.qtyDelivered || 0} ${l.productName}`).join(' · ') || '—',
+function lineIcon(l) {
+  return productIcon(productById[l.productId] || { imagePath: l.imagePath, name: l.productName })
+}
+
+const unsoldLines = computed(() => trip.lines.filter((l) => expectedFor(l) > 0))
+const hasUnsold = computed(() => unsoldLines.value.length > 0)
+const cashLabel = computed(() =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(trip.cashInHand || 0),
 )
 
 function adjust(id, d) {
@@ -58,43 +90,108 @@ async function confirmReturn() {
 </script>
 
 <template>
-  <div class="screen active">
+  <div class="screen active plant-in">
     <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">← {{ t('home') }}</button>
     <h2 class="screen-title">{{ t('plantInTitle') }}</h2>
-    <p class="muted" style="margin: -0.35rem 0 0.65rem">{{ t('plantInHint') }}</p>
+    <p class="plant-in-hint">{{ t('plantInHint') }}</p>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
-    <div class="list-card" style="padding: 0.75rem">
-      <strong>{{ t('tripSummary') }}</strong>
-      <div class="balance-kpi" style="margin-top: 0.45rem"><span>{{ t('sumLoaded') }}</span><strong>{{ loadedLabel }}</strong></div>
-      <div class="balance-kpi"><span>{{ t('sumGiven') }}</span><strong>{{ givenLabel }}</strong></div>
-      <div class="balance-kpi"><span>{{ t('sumEmpty') }}</span><strong>{{ trip.emptiesInVan }}</strong></div>
-      <div class="balance-kpi"><span>{{ t('sumCash') }}</span><strong>₹{{ trip.cashInHand }}</strong></div>
-    </div>
+    <section class="plant-in-summary" aria-label="Trip summary">
+      <header class="plant-in-summary-head">
+        <span>{{ t('tripSummary') }}</span>
+        <em v-if="!hasUnsold">{{ t('allSold') }}</em>
+      </header>
 
-    <div class="list-card" style="padding: 0.75rem; margin-top: 0.65rem">
-      <label>{{ t('returnUnsold') }}</label>
-      <div v-for="l in trip.lines" :key="l.productId" class="dm-row" style="margin-top: 0.45rem">
-        <div class="dm-label">
-          <strong>{{ l.productName }}</strong>
-          <small>{{ t('expected') }} {{ Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0)) }} · {{ t('adjustHint') }}</small>
+      <div class="plant-in-row">
+        <span class="plant-in-k">{{ t('sumLoaded') }}</span>
+        <div class="plant-in-prods" role="list">
+          <span
+            v-for="l in trip.lines"
+            :key="`l-${l.productId}`"
+            class="prod-cell"
+            role="listitem"
+            :title="l.productName"
+            :aria-label="`${l.productName} ×${l.qtyLifted || 0}`"
+          >
+            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <b>×{{ l.qtyLifted || 0 }}</b>
+          </span>
+          <span v-if="!trip.lines.length" class="plant-in-none">—</span>
         </div>
-        <div class="stepper">
+      </div>
+      <div class="plant-in-row">
+        <span class="plant-in-k">{{ t('sumGiven') }}</span>
+        <div class="plant-in-prods" role="list">
+          <span
+            v-for="l in trip.lines"
+            :key="`g-${l.productId}`"
+            class="prod-cell"
+            role="listitem"
+            :title="l.productName"
+            :aria-label="`${l.productName} ×${l.qtyDelivered || 0}`"
+          >
+            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <b>×{{ l.qtyDelivered || 0 }}</b>
+          </span>
+          <span v-if="!trip.lines.length" class="plant-in-none">—</span>
+        </div>
+      </div>
+      <div v-if="hasUnsold" class="plant-in-row">
+        <span class="plant-in-k">{{ t('sumLeft') }}</span>
+        <div class="plant-in-prods" role="list">
+          <span
+            v-for="l in unsoldLines"
+            :key="`x-${l.productId}`"
+            class="prod-cell is-left"
+            role="listitem"
+            :title="l.productName"
+            :aria-label="`${l.productName} ×${expectedFor(l)}`"
+          >
+            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <b>×{{ expectedFor(l) }}</b>
+          </span>
+        </div>
+      </div>
+
+      <div class="plant-in-stats">
+        <div>
+          <span>{{ t('sumEmpty') }}</span>
+          <strong>{{ trip.emptiesInVan || 0 }}</strong>
+        </div>
+        <div>
+          <span>{{ t('sumCash') }}</span>
+          <strong>{{ cashLabel }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="hasUnsold" class="plant-in-card">
+      <p class="plant-in-card-title">{{ t('returnUnsold') }}</p>
+      <div v-for="l in unsoldLines" :key="l.productId" class="plant-in-return-row">
+        <img class="mobile-prod-icon" :src="lineIcon(l)" alt="" />
+        <div class="plant-in-return-meta">
+          <span>{{ l.productName }}</span>
+          <small>{{ t('expected') }} {{ expectedFor(l) }}</small>
+        </div>
+        <div class="h-stepper" :aria-label="`Return ${l.productName}`">
           <button type="button" @click="adjust(l.productId, -1)">−</button>
-          <strong>{{ returns[l.productId] || 0 }}</strong>
+          <strong class="stepper-val">{{ returns[l.productId] || 0 }}</strong>
           <button type="button" @click="adjust(l.productId, 1)">+</button>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="form-field" style="margin-top: 0.65rem">
-      <label>{{ t('returnEmpty') }}</label>
-      <input v-model.number="empties" type="number" min="0" />
-      <small class="muted">{{ t('emptyMatch') }}</small>
-    </div>
-    <div class="form-field">
-      <label>{{ t('varianceNote') }}</label>
-      <input v-model="notes" type="text" />
+    <p v-else class="plant-in-all-sold">{{ t('allSoldDetail') }}</p>
+
+    <div class="plant-in-fields">
+      <label class="plant-in-field">
+        <span>{{ t('returnEmpty') }}</span>
+        <input v-model.number="empties" type="number" min="0" inputmode="numeric" />
+      </label>
+      <label class="plant-in-field">
+        <span>{{ t('varianceNote') }}</span>
+        <input v-model="notes" type="text" :placeholder="t('optionalNote')" />
+      </label>
     </div>
 
     <div class="sticky-cta">

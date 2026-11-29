@@ -6301,18 +6301,28 @@ a.cust-line:hover {
   cursor: pointer;
 }
 
-.stepper input {
+.stepper input,
+.stepper .stepper-val {
   width: 2.2rem;
+  min-width: 1.6rem;
   text-align: center;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 0.35rem;
   padding: 0.25rem;
-  background: #fff;
+  background: transparent;
   font: inherit;
-  font-weight: 700;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.2;
   /* Hide browser default up/down arrows — use +/- buttons only */
   -moz-appearance: textfield;
   appearance: textfield;
+}
+
+.stepper input {
+  border: 1px solid var(--line);
+  background: #fff;
+  font-weight: 700;
 }
 
 .stepper input::-webkit-outer-spin-button,
@@ -6450,12 +6460,13 @@ input[type="number"] {
   z-index: 1;
 }
 
-.trip-step span {
+.trip-step span,
+.trip-step .trip-step-ico {
   display: grid;
   place-items: center;
-  width: 1.55rem;
-  height: 1.55rem;
-  margin: 0 auto 0.2rem;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin: 0 auto 0.22rem;
   border-radius: 999px;
   border: 1.5px solid rgba(255, 255, 255, 0.55);
   font-size: 0.72rem;
@@ -6463,6 +6474,12 @@ input[type="number"] {
   background: transparent;
   color: rgba(255, 255, 255, 0.85);
   box-sizing: border-box;
+}
+
+.trip-step .trip-step-ico svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  display: block;
 }
 
 .trip-step small {
@@ -6476,7 +6493,8 @@ input[type="number"] {
   opacity: 1;
 }
 
-.trip-step.done span {
+.trip-step.done span,
+.trip-step.done .trip-step-ico {
   background: #22c55e;
   border-color: #22c55e;
   color: #fff;
@@ -6492,7 +6510,8 @@ input[type="number"] {
   opacity: 1;
 }
 
-.trip-step.active span {
+.trip-step.active span,
+.trip-step.active .trip-step-ico {
   background: #fff;
   color: var(--deep);
   border-color: #fff;
@@ -6505,6 +6524,11 @@ input[type="number"] {
 .trip-step.active small {
   color: #fff;
   font-weight: 800;
+}
+
+.trip-step:disabled {
+  cursor: default;
+  pointer-events: none;
 }
 
 .trip-step-line {
@@ -6882,6 +6906,16 @@ input[type="number"] {
   width: 1.7rem;
   padding: 0.15rem;
   font-size: 0.75rem;
+}
+
+.add-bill-body .dm-empty-na,
+.visit-dense .dm-empty-na {
+  display: grid;
+  place-items: center;
+  min-height: 1.7rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 .visit-dense .dm-qty .stepper {

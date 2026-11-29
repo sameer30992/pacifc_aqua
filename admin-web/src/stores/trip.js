@@ -19,23 +19,44 @@ export const useTripStore = defineStore('trip', () => {
   const lines = ref([]) // { productId, productName, qtyLifted, qtyDelivered, qtyReturnedFull, qtyEmpties }
   const cashInHand = ref(0)
   const emptiesInVan = ref(0)
+  const startedAt = ref(null)
   const loading = ref(false)
 
-  const vanFullLeft = computed(() => {
-    return lines.value
+  const vanLeftItems = computed(() =>
+    lines.value
       .map((l) => {
-        const left = Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
-        return left > 0 ? `${left} ${shortName(l.productName)}` : null
+        const qty = Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
+        return qty > 0
+          ? {
+              key: l.productId,
+              productId: l.productId,
+              productName: l.productName,
+              qty,
+              label: shortName(l.productName),
+            }
+          : null
       })
-      .filter(Boolean)
-      .join(' · ') || '—'
-  })
+      .filter(Boolean),
+  )
+
+  const vanFullLeft = computed(
+    () => vanLeftItems.value.map((l) => `${l.qty} ${l.label}`).join(' · ') || '—',
+  )
+
+  const stockLeftTotal = computed(() =>
+    vanLeftItems.value.reduce((sum, item) => sum + (item.qty || 0), 0),
+  )
 
   function shortName(name) {
-    const n = String(name || '')
-    if (/20\s*l/i.test(n) || /jar/i.test(n)) return 'jar'
-    if (/chill/i.test(n)) return 'ch'
-    return n.split(' ')[0]?.toLowerCase() || 'item'
+    const n = String(name || '').trim()
+    if (/chill/i.test(n)) return 'Chilled'
+    if (/dispens/i.test(n)) return 'Dispenser'
+    if (/pouch/i.test(n)) return 'Pouch'
+    const ml = n.match(/(\d+)\s*ml/i)
+    if (ml) return `${ml[1]} ml`
+    const litres = n.match(/(\d+)\s*l/i)
+    if (litres) return `${litres[1]}L`
+    return n.split(' ')[0] || 'Item'
   }
 
   function persist() {
@@ -47,6 +68,7 @@ export const useTripStore = defineStore('trip', () => {
         lines: lines.value,
         cashInHand: cashInHand.value,
         emptiesInVan: emptiesInVan.value,
+        startedAt: startedAt.value,
       }),
     )
   }
@@ -59,6 +81,7 @@ export const useTripStore = defineStore('trip', () => {
     lines.value = local.lines || []
     cashInHand.value = local.cashInHand || 0
     emptiesInVan.value = local.emptiesInVan || 0
+    startedAt.value = local.startedAt || null
   }
 
   async function refreshFromServer() {
@@ -76,16 +99,27 @@ export const useTripStore = defineStore('trip', () => {
           lines.value = []
         }
       } else {
+        const sameTrip = Number(tripId.value) === Number(data.id)
+        const prevByProduct = new Map(
+          (sameTrip ? lines.value : []).map((l) => [Number(l.productId), l]),
+        )
         state.value = 'loaded'
         tripId.value = data.id
-        lines.value = (data.lines || []).map((l) => ({
-          productId: l.productId,
-          productName: l.productName,
-          qtyLifted: l.qtyLifted || 0,
-          qtyDelivered: l.qtyDelivered || 0,
-          qtyReturnedFull: l.qtyReturnedFull || 0,
-          qtyEmpties: l.qtyEmpties || 0,
-        }))
+        startedAt.value = data.startedAt || null
+        lines.value = (data.lines || []).map((l) => {
+          const prev = prevByProduct.get(Number(l.productId))
+          const serverDelivered = l.qtyDelivered || 0
+          // Keep local progress if refresh races ahead of server (or older API)
+          const localDelivered = prev?.qtyDelivered || 0
+          return {
+            productId: Number(l.productId),
+            productName: l.productName,
+            qtyLifted: l.qtyLifted || 0,
+            qtyDelivered: Math.max(serverDelivered, localDelivered),
+            qtyReturnedFull: l.qtyReturnedFull || 0,
+            qtyEmpties: Math.max(l.qtyEmpties || 0, prev?.qtyEmpties || 0),
+          }
+        })
       }
       persist()
     } finally {
@@ -109,6 +143,7 @@ export const useTripStore = defineStore('trip', () => {
     const { data } = await http.post('/plant-trips', body)
     state.value = 'loaded'
     tripId.value = data.id
+    startedAt.value = data.startedAt || new Date().toISOString()
     lines.value = (data.lines || []).map((l) => ({
       productId: l.productId,
       productName: l.productName,
@@ -126,10 +161,11 @@ export const useTripStore = defineStore('trip', () => {
   function recordVisitDelivery(visitLines, paidAmount) {
     if (state.value !== 'loaded') return
     for (const vl of visitLines || []) {
-      const row = lines.value.find((l) => l.productId === vl.productId)
+      const pid = Number(vl.productId)
+      const row = lines.value.find((l) => Number(l.productId) === pid)
       if (!row) continue
-      row.qtyDelivered = (row.qtyDelivered || 0) + (vl.qtyDiya || 0)
-      emptiesInVan.value += vl.qtyMila || 0
+      row.qtyDelivered = (row.qtyDelivered || 0) + (Number(vl.qtyDiya) || 0)
+      emptiesInVan.value += Number(vl.qtyMila) || 0
     }
     cashInHand.value += Number(paidAmount) || 0
     persist()
@@ -150,6 +186,8 @@ export const useTripStore = defineStore('trip', () => {
     }
     const { data } = await http.post(`/plant-trips/${tripId.value}/close`, body)
     state.value = 'closed'
+    cashInHand.value = 0
+    emptiesInVan.value = 0
     persist()
     return data
   }
@@ -160,6 +198,7 @@ export const useTripStore = defineStore('trip', () => {
     lines.value = []
     cashInHand.value = 0
     emptiesInVan.value = 0
+    startedAt.value = null
     persist()
   }
 
@@ -171,8 +210,11 @@ export const useTripStore = defineStore('trip', () => {
     lines,
     cashInHand,
     emptiesInVan,
+    startedAt,
     loading,
     vanFullLeft,
+    vanLeftItems,
+    stockLeftTotal,
     refreshFromServer,
     confirmLoad,
     confirmReturn,
