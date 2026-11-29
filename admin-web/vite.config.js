@@ -27,6 +27,10 @@ function apiProxy(target = 'http://127.0.0.1:8080') {
 
 export default defineConfig({
   plugins: [vue()],
+  define: {
+    // @stomp/stompjs references `global` in some builds
+    global: 'globalThis',
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

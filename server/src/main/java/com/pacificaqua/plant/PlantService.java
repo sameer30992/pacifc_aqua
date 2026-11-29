@@ -1,10 +1,13 @@
 package com.pacificaqua.plant;
 
+import com.pacificaqua.auth.SecurityUtils;
+import com.pacificaqua.auth.UserPrincipal;
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.domain.PlantTrip;
 import com.pacificaqua.domain.PlantTripLine;
 import com.pacificaqua.domain.Product;
 import com.pacificaqua.domain.enums.PlantTripStatus;
+import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.plant.PlantDtos.*;
 import com.pacificaqua.repo.PlantTripRepository;
 import com.pacificaqua.repo.ProductRepository;
@@ -12,7 +15,9 @@ import com.pacificaqua.repo.UserRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,11 +64,31 @@ public class PlantService {
     return new PlantSummary(jarInPlant, lifted, delivered, empties);
   }
 
+  @Transactional(readOnly = true)
+  public TripResponse openMine() {
+    UserPrincipal me = SecurityUtils.requireUser();
+    return trips
+        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(me.getId(), PlantTripStatus.LOADED)
+        .map(this::toDto)
+        .orElse(null);
+  }
+
   @Transactional
   public TripResponse create(CreateTripRequest req) {
-    users.findById(req.helperId()).orElseThrow(() -> ApiException.notFound("Helper not found"));
+    UserPrincipal me = SecurityUtils.requireUser();
+    long helperId = req.helperId();
+    if (me.getRole() == UserRole.HELPER && !me.getId().equals(helperId)) {
+      throw ApiException.forbidden("Cannot load trip for another user");
+    }
+    users.findById(helperId).orElseThrow(() -> ApiException.notFound("User not found"));
+    trips
+        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(helperId, PlantTripStatus.LOADED)
+        .ifPresent(
+            open -> {
+              throw ApiException.conflict("Open trip already exists — return to plant first");
+            });
     PlantTrip trip = new PlantTrip();
-    trip.setHelperId(req.helperId());
+    trip.setHelperId(helperId);
     trip.setStartedAt(req.startedAt() != null ? req.startedAt() : Instant.now());
     trip.setStatus(PlantTripStatus.LOADED);
     trip.setNotes(req.notes());
@@ -79,6 +104,47 @@ public class PlantService {
       line.setVarianceNote(lineReq.varianceNote());
       trip.addLine(line);
       product.setStock(Math.max(0, product.getStock() - lineReq.qtyLifted()));
+    }
+    return toDto(trips.save(trip));
+  }
+
+  @Transactional
+  public TripResponse close(Long id, CloseTripRequest req) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    PlantTrip trip = trips.findById(id).orElseThrow(() -> ApiException.notFound("Trip not found"));
+    if (trip.getStatus() != PlantTripStatus.LOADED) {
+      throw ApiException.badRequest("Trip is already closed");
+    }
+    if (me.getRole() == UserRole.HELPER && !me.getId().equals(trip.getHelperId())) {
+      throw ApiException.forbidden("Cannot close another user's trip");
+    }
+    Map<Long, PlantTripLine> byProduct = new HashMap<>();
+    for (PlantTripLine line : trip.getLines()) {
+      byProduct.put(line.getProductId(), line);
+    }
+    for (TripLineRequest lineReq : req.lines()) {
+      PlantTripLine line = byProduct.get(lineReq.productId());
+      if (line == null) {
+        Product product = products.findById(lineReq.productId())
+            .orElseThrow(() -> ApiException.notFound("Product not found"));
+        line = new PlantTripLine();
+        line.setProductId(product.getId());
+        line.setQtyLifted(0);
+        trip.addLine(line);
+      }
+      int returned = lineReq.qtyReturnedFull() == null ? 0 : lineReq.qtyReturnedFull();
+      int empties = lineReq.qtyEmpties() == null ? 0 : lineReq.qtyEmpties();
+      line.setQtyDelivered(lineReq.qtyDelivered() == null ? line.getQtyDelivered() : lineReq.qtyDelivered());
+      line.setQtyReturnedFull(returned);
+      line.setQtyEmpties(empties);
+      line.setVarianceNote(lineReq.varianceNote());
+      products.findById(line.getProductId()).ifPresent(product ->
+          product.setStock(product.getStock() + returned));
+    }
+    trip.setStatus(PlantTripStatus.CLOSED);
+    trip.setClosedAt(Instant.now());
+    if (req.notes() != null && !req.notes().isBlank()) {
+      trip.setNotes(req.notes());
     }
     return toDto(trips.save(trip));
   }

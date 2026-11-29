@@ -5,6 +5,7 @@ import com.pacificaqua.common.ApiException;
 import com.pacificaqua.common.PageResponse;
 import com.pacificaqua.domain.*;
 import com.pacificaqua.domain.enums.PaymentStatus;
+import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.VisitStatus;
 import com.pacificaqua.repo.*;
 import com.pacificaqua.visit.VisitDtos.*;
@@ -56,7 +57,13 @@ public class VisitService {
       LocalDate from, LocalDate to, String q, PaymentStatus status, String area, Long helperId, int page, int size) {
     Instant fromTs = (from != null ? from : LocalDate.now(ZONE).withDayOfMonth(1)).atStartOfDay(ZONE).toInstant();
     Instant toTs = (to != null ? to.plusDays(1) : LocalDate.now(ZONE).plusDays(1)).atStartOfDay(ZONE).toInstant();
-    Page<Visit> result = visits.search(fromTs, toTs, blank(q), status, blank(area), helperId, PageRequest.of(page, size));
+    Long scopedHelperId = helperId;
+    var me = SecurityUtils.requireUser();
+    if (me.getRole() == UserRole.HELPER) {
+      scopedHelperId = me.getId();
+    }
+    Page<Visit> result =
+        visits.search(fromTs, toTs, blank(q), status, blank(area), scopedHelperId, PageRequest.of(page, size));
     return new PageResponse<>(
         toDtoList(result.getContent()),
         result.getNumber(),
@@ -75,15 +82,23 @@ public class VisitService {
     }
     customers.findById(req.customerId()).orElseThrow(() -> ApiException.notFound("Customer not found"));
 
+    var me = SecurityUtils.requireUser();
+    Long helperId = req.helperId();
+    if (me.getRole() == UserRole.HELPER) {
+      helperId = me.getId();
+    } else if (helperId == null) {
+      helperId = me.getId();
+    }
+
     Visit visit = new Visit();
     visit.setVisitNo(nextVisitNo());
     visit.setCustomerId(req.customerId());
-    visit.setHelperId(req.helperId());
+    visit.setHelperId(helperId);
     visit.setVisitAt(req.visitAt() != null ? req.visitAt() : Instant.now());
     visit.setPaymentMode(req.paymentMode());
     visit.setRemarks(req.remarks());
     visit.setClientRequestId(blank(req.clientRequestId()));
-    visit.setCreatedBy(SecurityUtils.requireUser().getId());
+    visit.setCreatedBy(me.getId());
     visit.setUpdatedBy(visit.getCreatedBy());
 
     BigDecimal total = BigDecimal.ZERO;

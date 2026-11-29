@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { customerInitials, avatarTone } from '@/utils/avatar'
 import { useCustomersStore } from '@/stores/customers'
@@ -18,6 +19,12 @@ const showForm = ref(false)
 const photoPreview = ref('')
 const openMenuId = ref(null)
 const menuPos = ref({ top: 0, left: 0 })
+const confirmState = reactive({
+  open: false,
+  title: 'Remove customer',
+  message: '',
+  customer: null,
+})
 let searchTimer = null
 
 const filters = reactive({
@@ -268,13 +275,33 @@ async function save() {
   }
 }
 
-async function remove(c) {
+function customerLabel(c) {
+  const name = String(c?.name || '').trim()
+  return name || '(unnamed)'
+}
+
+function askRemove(c) {
   closeMenus()
-  if (!confirm(`Remove ${c.name}?`)) return
-  await http.delete(`/customers/${c.id}`)
-  customersStore.remove(c.id)
-  await load()
-  customersStore.refreshIfStale({ force: true }).catch(() => {})
+  confirmState.customer = c
+  confirmState.title = 'Remove customer?'
+  confirmState.message = `Remove ${customerLabel(c)} from the list?\nThis cannot be undone.`
+  confirmState.open = true
+}
+
+async function confirmRemove() {
+  const c = confirmState.customer
+  confirmState.open = false
+  confirmState.customer = null
+  if (!c) return
+  error.value = ''
+  try {
+    await http.delete(`/customers/${c.id}`)
+    customersStore.remove(c.id)
+    await load()
+    customersStore.refreshIfStale({ force: true }).catch(() => {})
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not remove customer')
+  }
 }
 
 watch(() => filters.q, applySearch)
@@ -473,12 +500,23 @@ onBeforeUnmount(() => {
           <span class="omi omi-billing" aria-hidden="true" />
           Billing
         </button>
-        <button type="button" role="menuitem" class="is-danger" @click="remove(openMenuCustomer)">
+        <button type="button" role="menuitem" class="is-danger" @click="askRemove(openMenuCustomer)">
           <span class="omi omi-trash" aria-hidden="true" />
           Remove
         </button>
       </div>
     </Teleport>
+
+    <AppConfirmDialog
+      :open="confirmState.open"
+      :title="confirmState.title"
+      :message="confirmState.message"
+      confirm-label="Remove"
+      cancel-label="Keep"
+      danger
+      @confirm="confirmRemove"
+      @cancel="confirmState.open = false"
+    />
 
     <Teleport to="body">
       <div v-if="showForm" class="bill-modal customer-form-modal">

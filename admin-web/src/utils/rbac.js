@@ -22,6 +22,24 @@ export function canUseAdminWeb(role) {
   return role && role !== 'HELPER'
 }
 
+/** Field (mobile) app — helpers + desk admins; not accountant. */
+export function canUseFieldApp(role) {
+  return role === 'HELPER' || role === 'SUPERADMIN' || role === 'ADMIN'
+}
+
+export const APP_MODE_KEY = 'pa_app_mode'
+export const APP_MODE_FIELD = 'FIELD'
+export const APP_MODE_ADMIN = 'ADMIN'
+
+export function readAppMode() {
+  return localStorage.getItem(APP_MODE_KEY) || null
+}
+
+export function writeAppMode(mode) {
+  if (mode) localStorage.setItem(APP_MODE_KEY, mode)
+  else localStorage.removeItem(APP_MODE_KEY)
+}
+
 export function canManageStaff(role) {
   return role === 'SUPERADMIN' || role === 'ADMIN' || role === 'ACCOUNTANT'
 }

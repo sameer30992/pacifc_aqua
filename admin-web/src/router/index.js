@@ -1,5 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import {
+  APP_MODE_ADMIN,
+  APP_MODE_FIELD,
+  canUseAdminWeb,
+  canUseFieldApp,
+} from '@/utils/rbac'
 
 const routes = [
   {
@@ -16,14 +22,28 @@ const routes = [
   },
   {
     path: '/',
+    name: 'root',
+    redirect: () => {
+      const auth = useAuthStore()
+      if (!auth.isLoggedIn) return { name: 'login' }
+      return { name: auth.homeRouteName() }
+    },
+  },
+  {
+    path: '/admin',
     component: () => import('@/layouts/AdminLayout.vue'),
+    meta: { shell: 'admin' },
     children: [
       { path: '', name: 'dashboard', component: () => import('@/views/DashboardView.vue') },
       { path: 'sales', name: 'sales', component: () => import('@/views/SalesView.vue') },
       { path: 'billing', name: 'billing', component: () => import('@/views/BillingView.vue') },
       { path: 'orders', name: 'orders', component: () => import('@/views/OrdersView.vue') },
       { path: 'customers', name: 'customers', component: () => import('@/views/CustomersView.vue') },
-      { path: 'plant-trips', name: 'plant-trips', component: () => import('@/views/PlantTripsView.vue') },
+      {
+        path: 'plant-trips',
+        name: 'plant-trips',
+        component: () => import('@/views/PlantTripsView.vue'),
+      },
       { path: 'products', name: 'products', component: () => import('@/views/ProductsView.vue') },
       {
         path: 'employees',
@@ -34,6 +54,95 @@ const routes = [
       { path: 'profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
     ],
   },
+  {
+    path: '/helper',
+    component: () => import('@/layouts/HelperLayout.vue'),
+    meta: { shell: 'field' },
+    children: [
+      { path: '', redirect: { name: 'helper-home' } },
+      {
+        path: 'home',
+        name: 'helper-home',
+        component: () => import('@/views/helper/HelperHomeView.vue'),
+        meta: { tab: 'home' },
+      },
+      {
+        path: 'plant-out',
+        name: 'helper-plant-out',
+        component: () => import('@/views/helper/HelperPlantOutView.vue'),
+        meta: { hideNav: true },
+      },
+      {
+        path: 'plant-in',
+        name: 'helper-plant-in',
+        component: () => import('@/views/helper/HelperPlantInView.vue'),
+        meta: { hideNav: true },
+      },
+      {
+        path: 'visit',
+        name: 'helper-visit',
+        component: () => import('@/views/helper/HelperVisitView.vue'),
+        meta: { tab: 'new' },
+      },
+      {
+        path: 'success',
+        name: 'helper-success',
+        component: () => import('@/views/helper/HelperSuccessView.vue'),
+        meta: { hideNav: true },
+      },
+      {
+        path: 'visits',
+        name: 'helper-visits',
+        component: () => import('@/views/helper/HelperVisitsView.vue'),
+        meta: { tab: 'visits' },
+      },
+      {
+        path: 'visits/:id',
+        name: 'helper-visit-detail',
+        component: () => import('@/views/helper/HelperVisitDetailView.vue'),
+        meta: { hideNav: true },
+      },
+      {
+        path: 'orders',
+        name: 'helper-orders',
+        component: () => import('@/views/helper/HelperOrdersView.vue'),
+        meta: { tab: 'orders' },
+      },
+      {
+        path: 'customers',
+        name: 'helper-customers',
+        component: () => import('@/views/helper/HelperCustomersView.vue'),
+        meta: { tab: 'more' },
+      },
+      {
+        path: 'customers/new',
+        name: 'helper-customer-form',
+        component: () => import('@/views/helper/HelperCustomerFormView.vue'),
+        meta: { hideNav: true },
+      },
+      {
+        path: 'products',
+        name: 'helper-products',
+        component: () => import('@/views/helper/HelperProductsView.vue'),
+        meta: { tab: 'more' },
+      },
+      {
+        path: 'more',
+        name: 'helper-more',
+        component: () => import('@/views/helper/HelperMoreView.vue'),
+        meta: { tab: 'more' },
+      },
+    ],
+  },
+  // Legacy admin paths → /admin/*
+  { path: '/sales', redirect: '/admin/sales' },
+  { path: '/billing', redirect: '/admin/billing' },
+  { path: '/orders', redirect: '/admin/orders' },
+  { path: '/customers', redirect: '/admin/customers' },
+  { path: '/plant-trips', redirect: '/admin/plant-trips' },
+  { path: '/products', redirect: '/admin/products' },
+  { path: '/employees', redirect: '/admin/employees' },
+  { path: '/profile', redirect: '/admin/profile' },
 ]
 
 const router = createRouter({
@@ -46,8 +155,34 @@ router.beforeEach(async (to) => {
   if (!auth.bootstrapped) {
     await auth.bootstrap()
   }
-  if (!to.meta.public && !auth.isLoggedIn) return { name: 'login' }
-  if ((to.name === 'login' || to.name === 'signup') && auth.isLoggedIn) return { name: 'dashboard' }
+
+  if (!to.meta.public && !auth.isLoggedIn) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+
+  if ((to.name === 'login' || to.name === 'signup') && auth.isLoggedIn) {
+    return { name: auth.homeRouteName() }
+  }
+
+  const shell = to.matched.find((r) => r.meta?.shell)?.meta?.shell
+  if (shell === 'admin') {
+    if (!canUseAdminWeb(auth.role)) {
+      auth.setAppMode(APP_MODE_FIELD)
+      return { name: 'helper-home' }
+    }
+    if (auth.appMode !== APP_MODE_ADMIN) auth.setAppMode(APP_MODE_ADMIN)
+  }
+  if (shell === 'field') {
+    if (!canUseFieldApp(auth.role)) {
+      if (canUseAdminWeb(auth.role)) {
+        auth.setAppMode(APP_MODE_ADMIN)
+        return { name: 'dashboard' }
+      }
+      return { name: 'login' }
+    }
+    if (auth.appMode !== APP_MODE_FIELD) auth.setAppMode(APP_MODE_FIELD)
+  }
+
   const allowed = to.meta.roles
   if (allowed?.length && auth.isLoggedIn && !allowed.includes(auth.role)) {
     return { name: 'dashboard' }

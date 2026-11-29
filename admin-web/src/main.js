@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import './styles/admin.css'
 import './styles/vue-shell.css'
+import './styles/field-app.css'
 
 // Ensure body keeps mockup admin class after mount
 document.body.classList.add('admin-app')

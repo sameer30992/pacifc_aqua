@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sys
 from datetime import datetime
@@ -17,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 XLSX = ROOT / "docs" / "39. Pacific Aqua.xlsx"
 
 DB = dict(
-    host="127.0.0.1",
-    port=3306,
-    user="pacific",
-    password="pacific",
-    database="pacific_aqua",
+    host=os.environ.get("MYSQL_HOST", "127.0.0.1"),
+    port=int(os.environ.get("MYSQL_PORT", "3306")),
+    user=os.environ.get("MYSQL_USER", "pacific"),
+    password=os.environ.get("MYSQL_PASSWORD", "pacific"),
+    database=os.environ.get("MYSQL_DATABASE", "pacific_aqua"),
     charset="utf8mb4",
     autocommit=False,
 )
@@ -190,7 +191,9 @@ def find_customer_id(by_norm: dict[str, int], name: str) -> int | None:
 
 def import_bills(cur, wb, by_norm: dict[str, int], products: dict[str, tuple[int, float]]):
     ws = wb["BILL"]
-    cur.execute("SELECT id FROM users WHERE role='OWNER' LIMIT 1")
+    cur.execute(
+        "SELECT id FROM users WHERE role IN ('OWNER','SUPERADMIN','ADMIN') ORDER BY id LIMIT 1"
+    )
     owner = cur.fetchone()
     owner_id = owner[0] if owner else None
     cur.execute("SELECT id FROM users WHERE role='HELPER' AND status='ACTIVE' ORDER BY id LIMIT 1")

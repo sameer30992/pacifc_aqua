@@ -1,0 +1,63 @@
+<script setup>
+import { inject, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import http from '@/api/http'
+import PaAvatar from '@/components/PaAvatar.vue'
+
+const router = useRouter()
+const { t } = inject('fieldUi')
+const q = ref('')
+const rows = ref([])
+const loading = ref(false)
+let timer = null
+
+function inr(n) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(n || 0)
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const { data } = await http.get('/customers', { params: { q: q.value || undefined } })
+    rows.value = Array.isArray(data) ? data : data?.content || []
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(q, () => {
+  clearTimeout(timer)
+  timer = setTimeout(load, 250)
+})
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="screen active">
+    <div class="ledger-head" style="margin-bottom: 0.55rem">
+      <div>
+        <h2 class="screen-title" style="margin: 0">{{ t('customers') }}</h2>
+        <p class="muted" style="margin: 0">{{ t('customersHint') }}</p>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" @click="router.push({ name: 'helper-customer-form' })">
+        {{ t('addCustomer') }}
+      </button>
+    </div>
+    <input v-model="q" type="search" :placeholder="t('searchOther')" style="margin-bottom: 0.55rem" />
+    <div class="list-card">
+      <div v-for="c in rows" :key="c.id" class="sale-row has-avatar">
+        <PaAvatar :name="c.name" :src="c.avatarPath" size="sm" />
+        <div>
+          <strong>{{ c.name || '(unnamed)' }}</strong>
+          <small>{{ c.cityArea || c.phone || '—' }} · {{ inr(c.outstanding || 0) }}</small>
+        </div>
+      </div>
+      <p v-if="!loading && !rows.length" class="muted" style="padding: 0.85rem; text-align: center">No customers</p>
+    </div>
+  </div>
+</template>

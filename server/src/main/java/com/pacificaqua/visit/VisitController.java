@@ -38,7 +38,7 @@ public class VisitController {
   }
 
   @PostMapping("/{id}/payments")
-  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
   public VisitResponse pay(@PathVariable Long id, @Valid @RequestBody PaymentRequest request) {
     return service.addPayment(id, request);
   }

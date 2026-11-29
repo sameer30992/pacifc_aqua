@@ -1,0 +1,473 @@
+/* Field (mobile) shell extras — complements admin.css phone styles */
+
+.field-app .sticky-cta {
+  margin-top: 0.85rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.field-app .ghost-full {
+  width: 100%;
+  min-height: 2.75rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(124, 108, 240, 0.22);
+  background: rgba(255, 255, 255, 0.75);
+  font: inherit;
+  font-weight: 700;
+  color: var(--deep, #4c3a9e);
+  cursor: pointer;
+}
+
+.field-app .list-card {
+  background: #fff;
+  border: 1px solid rgba(124, 108, 240, 0.12);
+  border-radius: 1rem;
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(76, 29, 149, 0.05);
+}
+
+.field-app .list-card-head {
+  padding: 0.65rem 0.85rem 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+}
+
+.field-app .screen-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.15rem;
+}
+
+.field-app .back-link {
+  border: 0;
+  background: transparent;
+  color: var(--primary, #7c6cf0);
+  font: inherit;
+  font-weight: 700;
+  padding: 0;
+  margin: 0 0 0.35rem;
+  cursor: pointer;
+}
+
+.field-app .visit-dense .dm-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgba(124, 108, 240, 0.1);
+}
+
+.field-app .visit-dense .dm-cols {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.field-app .dm-col-label {
+  display: grid;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+}
+
+.field-app .dm-col-label small {
+  font-weight: 600;
+}
+
+.field-app .line-remove {
+  border: 0;
+  background: #fff1f2;
+  color: #be123c;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.field-app .stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.field-app .stepper button {
+  width: 1.55rem;
+  height: 1.55rem;
+  border: 1px solid var(--line, #e6e1f5);
+  border-radius: 0.4rem;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.field-app .balance-compact {
+  margin-top: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(124, 108, 240, 0.14);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.field-app .balance-compact-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.field-app .balance-kpis,
+.field-app .balance-kpi {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.field-app .balance-kpis > div,
+.field-app .balance-kpi {
+  flex: 1;
+}
+
+.field-app .balance-kpis span,
+.field-app .balance-kpi span {
+  color: var(--muted, #6b6280);
+  display: block;
+  font-size: 0.68rem;
+}
+
+.field-app .route-list-scroll {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.field-app .route-chip {
+  flex: 0 0 auto;
+  border: 1px solid rgba(124, 108, 240, 0.18);
+  background: #fff;
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.field-app .route-chip.active {
+  background: linear-gradient(135deg, var(--primary, #7c6cf0), #8b7cf5);
+  color: #fff;
+  border-color: transparent;
+}
+
+.field-app .field-tight {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.field-app .link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--primary, #7c6cf0);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.field-app .prod-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  margin: 0.45rem 0;
+}
+
+.field-app .prod-pick {
+  text-align: left;
+  border: 1px solid rgba(124, 108, 240, 0.16);
+  border-radius: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  background: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.field-app .prod-pick.is-selected {
+  border-color: var(--primary, #7c6cf0);
+  background: #f5f3ff;
+}
+
+.field-app .modes-tight {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.field-app .modes-tight button {
+  border: 1px solid rgba(124, 108, 240, 0.18);
+  background: #fff;
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.field-app .modes-tight button.active {
+  background: var(--primary, #7c6cf0);
+  color: #fff;
+  border-color: transparent;
+}
+
+.field-app .sale-total-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgba(124, 108, 240, 0.08);
+  font-weight: 800;
+}
+
+.field-app .form-field {
+  margin-top: 0.55rem;
+}
+
+.field-app .form-field label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+.field-app .form-field input,
+.field-app .form-field select,
+.field-app input[type='search'],
+.field-app input[type='number'],
+.field-app input[type='text'],
+.field-app input[type='tel'] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(124, 108, 240, 0.2);
+  padding: 0 0.75rem;
+  font: inherit;
+  background: #fff;
+}
+
+.field-app .tap-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.field-app .sale-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid rgba(124, 108, 240, 0.08);
+  font: inherit;
+  color: inherit;
+}
+
+.field-app .sale-row.has-avatar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+}
+
+.field-app .visit-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.field-app .visit-top .screen-title {
+  flex: 1;
+  margin: 0;
+}
+
+.field-app .phone-nav {
+  position: absolute;
+  left: 0.65rem;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.15rem;
+  padding: 0.45rem 0.35rem;
+  border-radius: 1.1rem;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(124, 108, 240, 0.16);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgba(45, 30, 90, 0.12);
+}
+
+.field-app .phone-nav button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  padding: 0.25rem 0.1rem;
+  color: #6b6280;
+  cursor: pointer;
+  position: relative;
+}
+
+.field-app .phone-nav button.active {
+  color: var(--primary, #7c6cf0);
+}
+
+.field-app .phone-nav .nav-ico {
+  width: 1.35rem;
+  height: 1.35rem;
+  display: grid;
+  place-items: center;
+}
+
+.field-app .phone-nav .nav-ico svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.field-app .phone-nav .nav-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.field-app .phone-nav .nav-dot {
+  position: absolute;
+  top: 0.15rem;
+  right: calc(50% - 0.85rem);
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.field-app .sale-row small {
+  display: block;
+  color: var(--muted, #6b6280);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.field-app .is-danger strong {
+  color: #be123c;
+}
+
+.field-app .badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.field-app .badge-pending {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.field-app .badge-urgent {
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.field-app .badge-normal {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.field-app .badge-delayed {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.field-app .badge-sync {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.field-app .order-notif {
+  border-bottom: 1px solid rgba(124, 108, 240, 0.1);
+}
+
+.field-app .van-chip-mini {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+  white-space: nowrap;
+}
+
+.field-app .helper-home .stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.35rem;
+  margin: 0.65rem 0;
+}
+
+.field-app .helper-home .stat {
+  background: #fff;
+  border-radius: 0.75rem;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid rgba(124, 108, 240, 0.1);
+  text-align: center;
+}
+
+.field-app .helper-home .stat span {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+}
+
+.field-app .helper-home .stat strong {
+  font-size: 0.82rem;
+}
+
+.field-app .trip-card {
+  margin-bottom: 0.25rem;
+}
+
+.field-app .trip-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.field-app .trip-card-top small {
+  display: block;
+  color: var(--muted, #6b6280);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.field-app .btn-mini {
+  border: 1px solid rgba(124, 108, 240, 0.2);
+  background: #fff;
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--deep, #4c3a9e);
+}

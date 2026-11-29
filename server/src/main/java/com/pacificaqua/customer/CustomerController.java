@@ -48,7 +48,7 @@ public class CustomerController {
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT','HELPER')")
   public CustomerResponse create(@Valid @RequestBody CustomerRequest request) {
     return service.create(request);
   }

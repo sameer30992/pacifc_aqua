@@ -1,0 +1,92 @@
+<script setup>
+import { computed, inject, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import http from '@/api/http'
+import { apiErrorMessage } from '@/utils/apiError'
+
+const route = useRoute()
+const router = useRouter()
+const { t, showGlassToast } = inject('fieldUi')
+
+const visit = ref(null)
+const mode = ref('CASH')
+const amount = ref(0)
+const error = ref('')
+const saving = ref(false)
+
+const balance = computed(() => Number(visit.value?.balance || 0))
+
+function inr(n) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(n || 0)
+}
+
+async function load() {
+  const { data } = await http.get('/visits', { params: { page: 0, size: 100 } })
+  const items = data?.content || data?.items || []
+  visit.value = items.find((v) => String(v.id) === String(route.params.id)) || null
+  amount.value = Number(visit.value?.balance || 0)
+}
+
+async function savePayment() {
+  if (!visit.value || balance.value <= 0) return
+  saving.value = true
+  error.value = ''
+  try {
+    const { data } = await http.post(`/visits/${visit.value.id}/payments`, {
+      amount: Number(amount.value) || 0,
+      mode: mode.value,
+    })
+    visit.value = data
+    showGlassToast(t('savePayment'))
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Payment failed')
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="screen active">
+    <button type="button" class="back-link" @click="router.push({ name: 'helper-visits' })">← {{ t('myVisits') }}</button>
+    <template v-if="visit">
+      <h2 class="screen-title">{{ visit.visitNo }}</h2>
+      <div class="list-card" style="padding: 0.75rem">
+        <div class="balance-kpi"><span>{{ t('customer') }}</span><strong>{{ visit.customerName }}</strong></div>
+        <div class="balance-kpi"><span>{{ t('status') }}</span><strong>{{ visit.paymentStatus }}</strong></div>
+        <div class="balance-kpi"><span>{{ t('total') }}</span><strong>{{ inr(visit.amountTotal) }}</strong></div>
+        <div class="balance-kpi"><span>{{ t('balance') }}</span><strong>{{ inr(visit.balance) }}</strong></div>
+      </div>
+      <div class="list-card" style="margin-top: 0.55rem">
+        <div v-for="(l, i) in visit.lines || []" :key="i" class="sale-row">
+          <div>
+            <strong>{{ l.productName }}</strong>
+            <small>Given {{ l.qtyDiya }} · Empty {{ l.qtyMila }}</small>
+          </div>
+          <strong>{{ inr(l.lineAmount) }}</strong>
+        </div>
+      </div>
+      <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
+      <div v-if="balance > 0" class="list-card" style="padding: 0.75rem; margin-top: 0.55rem">
+        <strong>{{ t('recordPayment') }}</strong>
+        <div class="modes modes-tight" style="margin: 0.45rem 0">
+          <button type="button" :class="{ active: mode === 'CASH' }" @click="mode = 'CASH'">Cash</button>
+          <button type="button" :class="{ active: mode === 'UPI' }" @click="mode = 'UPI'">UPI</button>
+          <button type="button" :class="{ active: mode === 'BANK' }" @click="mode = 'BANK'">Bank</button>
+        </div>
+        <input v-model.number="amount" type="number" min="0" />
+        <button type="button" class="full-btn" style="margin-top: 0.55rem" :disabled="saving" @click="savePayment">
+          {{ t('savePayment') }}
+        </button>
+      </div>
+      <p v-else class="muted" style="margin-top: 0.75rem">{{ t('fullyPaid') }}</p>
+    </template>
+    <p v-else class="muted">Visit not found</p>
+  </div>
+</template>

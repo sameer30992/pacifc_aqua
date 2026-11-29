@@ -25,6 +25,10 @@ public final class PlantDtos {
       @Size(max = 500) String notes,
       @NotEmpty @Valid List<TripLineRequest> lines) {}
 
+  public record CloseTripRequest(
+      @Size(max = 500) String notes,
+      @NotEmpty @Valid List<TripLineRequest> lines) {}
+
   public record TripLineResponse(
       Long productId,
       String productName,

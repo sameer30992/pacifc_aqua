@@ -38,6 +38,9 @@ services:
       APP_CORS_ORIGINS: ${APP_CORS_ORIGINS}
       APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
       APP_COOKIE_SAME_SITE: ${APP_COOKIE_SAME_SITE:-Lax}
+      APP_UPLOAD_DIR: /app/data/uploads
+    volumes:
+      - pacific_aqua_uploads:/app/data
     # No host ports — only Caddy reaches the API
 
   web:
@@ -58,5 +61,6 @@ services:
 
 volumes:
   pacific_aqua_mysql:
+  pacific_aqua_uploads:
   caddy_data:
   caddy_config:

@@ -1,19 +1,31 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorMessage } from '@/utils/apiError'
+import {
+  APP_MODE_ADMIN,
+  APP_MODE_FIELD,
+  canUseAdminWeb,
+  canUseFieldApp,
+} from '@/utils/rbac'
 
 const auth = useAuthStore()
 const router = useRouter()
 const phoneOrEmail = ref('')
 const password = ref('')
+const appMode = ref(APP_MODE_ADMIN)
 const error = ref('')
 const loading = ref(false)
 
+onMounted(() => {
+  const ua = navigator.userAgent || ''
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+  appMode.value = mobile ? APP_MODE_FIELD : APP_MODE_ADMIN
+})
+
 function onIdInput(ev) {
   const raw = String(ev.target.value || '')
-  // If it looks like a mobile attempt (mostly digits), keep digits only, max 10
   const digits = raw.replace(/\D/g, '')
   const nonDigit = raw.replace(/\d/g, '').replace(/[\s+.\-()]/g, '')
   if (nonDigit.length === 0 && digits.length > 0) {
@@ -40,8 +52,18 @@ async function submit() {
   }
   loading.value = true
   try {
-    await auth.login(id, password.value)
-    router.push({ name: 'dashboard' })
+    const user = await auth.login(id, password.value, appMode.value)
+    if (appMode.value === APP_MODE_FIELD && !canUseFieldApp(user.role)) {
+      error.value = 'This account cannot use the Field app'
+      await auth.logout()
+      return
+    }
+    if (appMode.value === APP_MODE_ADMIN && !canUseAdminWeb(user.role)) {
+      error.value = 'No access to Admin Control — choose Field app'
+      await auth.logout()
+      return
+    }
+    router.push({ name: auth.homeRouteName() })
   } catch (e) {
     error.value = apiErrorMessage(e, 'Invalid phone/email or password')
   } finally {
@@ -54,9 +76,22 @@ async function submit() {
   <div class="admin admin-fullscreen login-screen">
     <form class="login-card" novalidate @submit.prevent="submit">
       <div class="login-brand">
-        <img class="login-brand-logo" src="/assets/brand/pacific-aqua-logo.png" alt="Pacific Aqua" width="64" height="64" />
-        <h1>Admin Control</h1>
-        <p class="muted">Sign in to Pacific Aqua</p>
+        <img
+          class="login-brand-logo"
+          src="/assets/brand/pacific-aqua-logo.png"
+          alt="Pacific Aqua"
+          width="64"
+          height="64"
+        />
+        <h1>Pacific Aqua</h1>
+        <p class="muted">Sign in to continue</p>
+      </div>
+      <div class="form-field">
+        <label for="appMode">Open as</label>
+        <select id="appMode" v-model="appMode">
+          <option :value="APP_MODE_FIELD">Field app</option>
+          <option :value="APP_MODE_ADMIN">Admin Control</option>
+        </select>
       </div>
       <div class="form-field">
         <label for="loginId">Phone or email</label>
@@ -75,10 +110,10 @@ async function submit() {
         <input id="loginPass" v-model="password" type="password" autocomplete="current-password" />
       </div>
       <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
-      <button type="submit" class="btn btn-primary" :disabled="loading" style="width:100%">
+      <button type="submit" class="btn btn-primary" :disabled="loading" style="width: 100%">
         {{ loading ? 'Signing in…' : 'Login' }}
       </button>
-      <p class="muted login-hint">
+      <p v-if="appMode === APP_MODE_ADMIN" class="muted login-hint">
         No account?
         <router-link :to="{ name: 'signup' }">Sign up</router-link>
       </p>
@@ -125,5 +160,16 @@ async function submit() {
 }
 .form-field {
   margin-bottom: 0.75rem;
+}
+.form-field select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 2.6rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(124, 108, 240, 0.22);
+  padding: 0 0.75rem;
+  font: inherit;
+  font-weight: 600;
+  background: #fff;
 }
 </style>

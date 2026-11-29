@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import http from '@/api/http'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { ROLE_LABELS, assignableRoles, canEditStaff, canManageRole } from '@/utils/rbac'
@@ -20,6 +21,15 @@ const pageSizeOptions = [10, 20, 50, 100]
 const showForm = ref(false)
 const error = ref('')
 const photoPreview = ref('')
+const confirmState = reactive({
+  open: false,
+  title: 'Confirm',
+  message: '',
+  confirmLabel: 'Confirm',
+  danger: false,
+  employee: null,
+  action: null,
+})
 let searchTimer = null
 
 const form = reactive({
@@ -177,14 +187,33 @@ async function save() {
   }
 }
 
-async function toggle(e) {
+function askToggle(e) {
   if (!canManageRole(auth.role, e.role)) {
     error.value = 'You cannot change status for this account'
     return
   }
+  const deactivating = e.status === 'ACTIVE'
+  confirmState.employee = e
+  confirmState.action = deactivating ? 'deactivate' : 'activate'
+  confirmState.title = deactivating ? 'Deactivate employee?' : 'Activate employee?'
+  confirmState.message = deactivating
+    ? `Deactivate ${e.name || 'this employee'}?\nThey will not be able to sign in until activated again.`
+    : `Activate ${e.name || 'this employee'}?\nThey will be able to sign in again.`
+  confirmState.confirmLabel = deactivating ? 'Deactivate' : 'Activate'
+  confirmState.danger = deactivating
+  confirmState.open = true
+}
+
+async function confirmToggle() {
+  const e = confirmState.employee
+  const action = confirmState.action
+  confirmState.open = false
+  confirmState.employee = null
+  confirmState.action = null
+  if (!e || !action) return
   error.value = ''
   try {
-    if (e.status === 'ACTIVE') await http.post(`/employees/${e.id}/deactivate`)
+    if (action === 'deactivate') await http.post(`/employees/${e.id}/deactivate`)
     else await http.post(`/employees/${e.id}/activate`)
     await load()
   } catch (err) {
@@ -331,7 +360,7 @@ onMounted(load)
             <td>
               <template v-if="showStaffActions && canManageRole(auth.role, e.role)">
                 <button type="button" class="btn btn-ghost btn-sm" @click="openEdit(e)">Edit</button>
-                <button type="button" class="btn btn-ghost btn-sm" @click="toggle(e)">
+                <button type="button" class="btn btn-ghost btn-sm" @click="askToggle(e)">
                   {{ e.status === 'ACTIVE' ? 'Deactivate' : 'Activate' }}
                 </button>
               </template>
@@ -377,6 +406,17 @@ onMounted(load)
         </button>
       </div>
     </div>
+
+    <AppConfirmDialog
+      :open="confirmState.open"
+      :title="confirmState.title"
+      :message="confirmState.message"
+      :confirm-label="confirmState.confirmLabel"
+      cancel-label="Cancel"
+      :danger="confirmState.danger"
+      @confirm="confirmToggle"
+      @cancel="confirmState.open = false"
+    />
   </div>
 </template>
 

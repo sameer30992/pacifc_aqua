@@ -20,9 +20,14 @@ public enum UserRole {
     return rank;
   }
 
-  /** Desk / admin-web login (helpers use mobile app later). */
+  /** Desk / Admin Control shell. */
   public boolean canUseAdminWeb() {
     return this != HELPER;
+  }
+
+  /** Field (mobile) shell — helpers and desk admins; not accountant. */
+  public boolean canUseFieldApp() {
+    return this == HELPER || this == SUPERADMIN || this == ADMIN;
   }
 
   /** May open Employees module. */

@@ -2,6 +2,15 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import http from '@/api/http'
 import { useCustomersStore } from '@/stores/customers'
+import {
+  APP_MODE_ADMIN,
+  APP_MODE_FIELD,
+  APP_MODE_KEY,
+  canUseAdminWeb,
+  canUseFieldApp,
+  readAppMode,
+  writeAppMode,
+} from '@/utils/rbac'
 
 const USER_KEY = 'pa_user'
 
@@ -12,12 +21,21 @@ function clearLegacyTokens() {
 
 clearLegacyTokens()
 
+function defaultAppModeGuess() {
+  if (typeof navigator === 'undefined') return APP_MODE_ADMIN
+  const ua = navigator.userAgent || ''
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+  return mobile ? APP_MODE_FIELD : APP_MODE_ADMIN
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref(JSON.parse(localStorage.getItem(USER_KEY) || 'null'))
   const bootstrapped = ref(false)
+  const appMode = ref(readAppMode() || defaultAppModeGuess())
 
   const isLoggedIn = computed(() => !!user.value)
-  const displayName = computed(() => user.value?.name || 'Admin')
+  const displayName = computed(() => user.value?.name || 'User')
+  const role = computed(() => user.value?.role || null)
 
   function setUser(u) {
     user.value = u
@@ -25,9 +43,17 @@ export const useAuthStore = defineStore('auth', () => {
     else localStorage.removeItem(USER_KEY)
   }
 
+  function setAppMode(mode) {
+    const m = mode === APP_MODE_FIELD ? APP_MODE_FIELD : APP_MODE_ADMIN
+    appMode.value = m
+    writeAppMode(m)
+  }
+
   function clearSession() {
     user.value = null
     localStorage.removeItem(USER_KEY)
+    localStorage.removeItem(APP_MODE_KEY)
+    appMode.value = defaultAppModeGuess()
     clearLegacyTokens()
     try {
       useCustomersStore().clear()
@@ -36,9 +62,15 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function login(phoneOrEmail, password) {
-    const { data } = await http.post('/auth/login', { phoneOrEmail, password })
+  async function login(phoneOrEmail, password, mode) {
+    const appModeBody = mode === APP_MODE_FIELD ? APP_MODE_FIELD : APP_MODE_ADMIN
+    const { data } = await http.post('/auth/login', {
+      phoneOrEmail,
+      password,
+      appMode: appModeBody,
+    })
     setUser(data.user)
+    setAppMode(appModeBody)
     bootstrapped.value = true
     return data.user
   }
@@ -46,6 +78,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function signup(name, phone, password) {
     const { data } = await http.post('/auth/signup', { name, phone, password })
     setUser(data.user)
+    setAppMode(APP_MODE_ADMIN)
     bootstrapped.value = true
     return data.user
   }
@@ -66,6 +99,17 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const { data } = await http.get('/auth/me')
       setUser(data)
+      if (!readAppMode()) {
+        if (canUseFieldApp(data.role) && !canUseAdminWeb(data.role)) {
+          setAppMode(APP_MODE_FIELD)
+        } else if (!appMode.value) {
+          setAppMode(defaultAppModeGuess())
+        } else {
+          writeAppMode(appMode.value)
+        }
+      } else {
+        appMode.value = readAppMode()
+      }
       return true
     } catch {
       clearSession()
@@ -73,19 +117,29 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  const role = computed(() => user.value?.role || null)
+  function homeRouteName() {
+    if (appMode.value === APP_MODE_FIELD && canUseFieldApp(role.value)) {
+      return 'helper-home'
+    }
+    if (canUseAdminWeb(role.value)) return 'dashboard'
+    if (canUseFieldApp(role.value)) return 'helper-home'
+    return 'login'
+  }
 
   return {
     user,
     role,
     bootstrapped,
+    appMode,
     isLoggedIn,
     displayName,
     setUser,
+    setAppMode,
     clearSession,
     login,
     signup,
     logout,
     bootstrap,
+    homeRouteName,
   }
 })

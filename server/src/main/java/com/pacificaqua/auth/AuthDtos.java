@@ -7,9 +7,13 @@ import jakarta.validation.constraints.Size;
 public final class AuthDtos {
   private AuthDtos() {}
 
+  /**
+   * @param appMode {@code FIELD} (mobile) or {@code ADMIN} (Admin Control); default ADMIN when blank
+   */
   public record LoginRequest(
       @NotBlank String phoneOrEmail,
-      @NotBlank String password) {}
+      @NotBlank String password,
+      String appMode) {}
 
   public record SignupRequest(
       @NotBlank @Size(min = 2, max = 120) String name,

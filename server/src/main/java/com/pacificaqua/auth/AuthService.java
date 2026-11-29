@@ -54,9 +54,18 @@ public class AuthService {
       lockout.onFailure(lockKey);
       throw ApiException.unauthorized("Invalid phone/email or password");
     }
-    if (!user.getRole().canUseAdminWeb()) {
-      // don't count as credential failure
-      throw ApiException.forbidden("Helpers must use the mobile app");
+    String mode = req.appMode() == null ? "" : req.appMode().trim().toUpperCase();
+    if (mode.isBlank()) mode = "ADMIN";
+    if ("FIELD".equals(mode)) {
+      if (!user.getRole().canUseFieldApp()) {
+        throw ApiException.forbidden("This account cannot use the Field app");
+      }
+    } else if ("ADMIN".equals(mode)) {
+      if (!user.getRole().canUseAdminWeb()) {
+        throw ApiException.forbidden("No access to Admin Control — use the Field app");
+      }
+    } else {
+      throw ApiException.badRequest("Invalid app mode");
     }
     lockout.onSuccess(lockKey);
     return tokensFor(user);
@@ -142,9 +151,6 @@ public class AuthService {
           .orElseThrow(() -> ApiException.unauthorized("User not found"));
       if (user.getStatus() != UserStatus.ACTIVE) {
         throw ApiException.forbidden("User is inactive");
-      }
-      if (!user.getRole().canUseAdminWeb()) {
-        throw ApiException.forbidden("Helpers must use the mobile app");
       }
       return tokensFor(user);
     } catch (ApiException ex) {

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { APP_MODE_ADMIN } from '@/utils/rbac'
 import { apiErrorMessage } from '@/utils/apiError'
 
 const auth = useAuthStore()
@@ -49,6 +50,7 @@ async function submit() {
   loading.value = true
   try {
     await auth.signup(n, p, password.value)
+    auth.setAppMode(APP_MODE_ADMIN)
     router.push({ name: 'dashboard' })
   } catch (e) {
     error.value = apiErrorMessage(e, 'Signup failed')
