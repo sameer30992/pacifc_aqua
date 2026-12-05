@@ -32,7 +32,7 @@ onMounted(async () => {
         <img class="mobile-prod-icon" :src="productIcon(p)" alt="" />
         <div>
           <strong>{{ p.name }}</strong>
-          <small>{{ p.category || p.unit }} · {{ t('stock') }} {{ p.stock ?? '—' }}</small>
+          <small>{{ p.unit || '—' }} · {{ t('stock') }} {{ p.stock ?? '—' }}</small>
         </div>
         <strong>{{ inr(p.defaultRate ?? p.rate) }}</strong>
       </div>

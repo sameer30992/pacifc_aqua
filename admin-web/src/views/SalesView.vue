@@ -2,22 +2,52 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
+import CustomerCardChip from '@/components/CustomerCardChip.vue'
 import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
 import HelperSuggestField from '@/components/HelperSuggestField.vue'
 import IosDateRangeField from '@/components/IosDateRangeField.vue'
-import PaAvatar from '@/components/PaAvatar.vue'
+import IosSelectField from '@/components/IosSelectField.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import ProductQtyPills from '@/components/ProductQtyPills.vue'
+import TablePager from '@/components/TablePager.vue'
 import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
+import { dayRangeParams } from '@/utils/dateRange'
+import { productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const customersStore = useCustomersStore()
+const helpersStore = useHelpersStore()
 const rows = ref([])
 const total = ref(0)
 const totalPages = ref(0)
 const loading = ref(true)
 const error = ref('')
-const helpers = ref([])
 const products = ref([])
 let searchTimer = null
+
+function customerPerson(v) {
+  const c = customersStore.byId(v.customerId)
+  return {
+    name: c?.name || v.customerName || '',
+    photo: c?.avatarPath || v.customerAvatarPath || '',
+    phone: c?.phone || v.customerPhone || '',
+    address: c?.cityArea || v.customerArea || '',
+    cardNo: c?.cardNo || v.customerCardNo || '',
+    balance: c?.outstanding,
+  }
+}
+
+function helperPerson(v) {
+  const h = helpersStore.byId(v.helperId)
+  return {
+    name: h?.name || v.helperName || '',
+    photo: h?.avatarPath || v.helperAvatarPath || '',
+    phone: h?.phone || '',
+    email: h?.email || '',
+    role: h?.role || '',
+  }
+}
 
 function todayIso() {
   const d = new Date()
@@ -40,10 +70,22 @@ const filters = reactive({
   q: '',
   status: '',
   helperId: '',
+  productId: '',
   page: 0,
 })
 
-const pageSize = 20
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
+
+const productOptions = computed(() => [
+  { value: '', label: 'All products' },
+  ...products.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    sub: p.defaultRate != null ? `₹${p.defaultRate}` : '',
+    image: productIcon(p),
+  })),
+])
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -51,17 +93,6 @@ function inr(n) {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(n || 0)
-}
-
-function productIcon(p) {
-  if (!p?.imagePath) return '/assets/products/icon-jar-20l.png'
-  return p.imagePath.startsWith('/') ? p.imagePath : `/${p.imagePath}`
-}
-
-function lineIcon(line) {
-  const p = products.value.find((x) => x.id === line.productId)
-    || products.value.find((x) => x.name?.toLowerCase() === line.productName?.toLowerCase())
-  return productIcon(p)
 }
 
 function formatClock(d) {
@@ -92,32 +123,36 @@ function modeLabel(mode) {
   return map[mode] || mode || '—'
 }
 
-function statusBadge(status) {
-  if (status === 'PAID') return { text: 'Paid', cls: 'badge-paid' }
-  if (status === 'PARTIAL') return { text: 'Partial', cls: 'badge-partial' }
-  return { text: 'Pending', cls: 'badge-pending' }
-}
-
 function rowTone(status) {
   if (status === 'PARTIAL') return 'is-partial'
   if (status === 'PENDING') return 'is-pending'
   return ''
 }
 
+function paidClass(n) {
+  return Number(n) > 0 ? 'bill-amt-paid' : ''
+}
+
+function balanceClass(n) {
+  const v = Number(n) || 0
+  if (v > 0) return 'bill-amt-balance'
+  if (v < 0) return 'bill-amt-credit'
+  return 'bill-amt-clear'
+}
+
 const pagerLabel = computed(() => {
   if (loading.value) return 'Loading P&S entries…'
   if (!total.value) return 'No P&S entries match filters'
-  const start = filters.page * pageSize + 1
-  const end = Math.min((filters.page + 1) * pageSize, total.value)
+  const start = filters.page * pageSize.value + 1
+  const end = Math.min((filters.page + 1) * pageSize.value, total.value)
   return `Showing ${start}–${end} of ${total.value} P&S entries`
 })
 
 async function loadCatalog() {
-  const [h, p] = await Promise.all([
-    http.get('/employees/helpers'),
+  const [, p] = await Promise.all([
+    helpersStore.ensureLoaded({ force: true }),
     http.get('/products', { params: { activeOnly: true } }),
   ])
-  helpers.value = h.data || []
   products.value = p.data || []
 }
 
@@ -146,15 +181,17 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    const range = dayRangeParams(filters.from, filters.to)
     const { data } = await http.get('/visits', {
       params: {
-        from: filters.from || undefined,
-        to: filters.to || undefined,
+        from: range.from,
+        to: range.to,
         q: filters.q || undefined,
         status: filters.status || undefined,
         helperId: filters.helperId || undefined,
+        productId: filters.productId || undefined,
         page: filters.page,
-        size: pageSize,
+        size: pageSize.value,
       },
     })
     rows.value = data.content || []
@@ -171,6 +208,12 @@ async function load() {
 }
 
 function applyFilters() {
+  filters.page = 0
+  load()
+}
+
+function onPageSizeChange(n) {
+  pageSize.value = n
   filters.page = 0
   load()
 }
@@ -192,12 +235,12 @@ function openBilling(v) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadCatalog(), load()])
+  await Promise.all([customersStore.ensureLoaded(), loadCatalog(), load()])
 })
 </script>
 
 <template>
-  <div class="screen active sales-page">
+  <div class="screen active sales-page has-table-pager">
     <div class="ledger-head">
       <div>
         <h2>P&amp;S · Purchase &amp; sales</h2>
@@ -239,9 +282,18 @@ onMounted(async () => {
         v-model="filters.helperId"
         class="sales-helper-filter"
         wrap-class="sales-helper-filter-wrap"
-        :helpers="helpers"
+        :helpers="helpersStore.list"
         placeholder="All helpers"
         aria-label="Helper"
+        @change="applyFilters"
+      />
+      <IosSelectField
+        v-model="filters.productId"
+        class="sales-product-filter"
+        searchable
+        :options="productOptions"
+        aria-label="Product filter"
+        placeholder="All products"
         @change="applyFilters"
       />
     </div>
@@ -260,8 +312,6 @@ onMounted(async () => {
             <th>Paid</th>
             <th>Balance</th>
             <th>Mode</th>
-            <th>Status</th>
-            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -293,8 +343,6 @@ onMounted(async () => {
               <td><span class="skel-line skel-line-sm" /></td>
               <td><span class="skel-line skel-line-sm" /></td>
               <td><span class="skel-line skel-line-xs" /></td>
-              <td><span class="skel-pill" /></td>
-              <td><span class="skel-line skel-line-sm" /></td>
             </tr>
           </template>
           <template v-else>
@@ -312,62 +360,43 @@ onMounted(async () => {
                 </span>
               </td>
               <td>
-                <span
-                  class="person-cell person-cell-stack"
-                  :class="{
-                    'is-solo-name': !v.customerPhone && !v.customerArea,
-                  }"
-                >
-                  <PaAvatar :name="v.customerName" size="sm" />
-                  <span class="cell-stack">
+                <span class="person-cell">
+                  <PersonAvatar
+                    type="customer"
+                    v-bind="customerPerson(v)"
+                    :detail-to="{ name: 'billing', query: { customerId: v.customerId } }"
+                    detail-label="Open billing"
+                    size="sm"
+                  />
+                  <span class="person-cell-name-row">
                     <strong>{{ v.customerName }}</strong>
-                    <small v-if="v.customerPhone">{{ v.customerPhone }}</small>
-                    <small v-else-if="v.customerArea" class="muted">{{ v.customerArea }}</small>
+                    <CustomerCardChip :card-no="v.customerCardNo" />
                   </span>
                 </span>
               </td>
               <td>
                 <span class="person-cell">
-                  <PaAvatar :name="v.helperName || '—'" kind="user" size="sm" />
+                  <PersonAvatar
+                    type="employee"
+                    kind="user"
+                    v-bind="helperPerson(v)"
+                    :detail-to="v.helperId ? { name: 'employees' } : null"
+                    detail-label="Open employees"
+                    size="sm"
+                  />
                   <span>{{ v.helperName || '—' }}</span>
                 </span>
               </td>
               <td>
-                <span class="order-prods">
-                  <span
-                    v-for="l in v.lines"
-                    :key="`${v.id}-${l.productId}`"
-                    class="prod-cell prod-cell-tip"
-                    :data-tip="l.productName || 'Product'"
-                    :title="l.productName || 'Product'"
-                  >
-                    <img :src="lineIcon(l)" :alt="l.productName || ''" />
-                    <b>×{{ l.qtyDiya }}</b>
-                  </span>
-                  <span v-if="!v.lines?.length" class="muted">—</span>
-                </span>
+                <ProductQtyPills :visit="v" :products="products" tip />
               </td>
               <td>{{ inr(v.amountTotal) }}</td>
-              <td>{{ inr(v.amountPaid) }}</td>
-              <td>{{ inr(v.balance) }}</td>
+              <td :class="paidClass(v.amountPaid)">{{ inr(v.amountPaid) }}</td>
+              <td :class="balanceClass(v.balance)">{{ inr(v.balance) }}</td>
               <td>{{ modeLabel(v.paymentMode) }}</td>
-              <td>
-                <span class="badge" :class="statusBadge(v.paymentStatus).cls">
-                  {{ statusBadge(v.paymentStatus).text }}
-                </span>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="link-btn"
-                  @click.stop="openBilling(v)"
-                >
-                  Billing
-                </button>
-              </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="10" class="muted" style="text-align:center;padding:1.2rem">
+              <td colspan="8" class="muted" style="text-align:center;padding:1.2rem">
                 No visits match filters
               </td>
             </tr>
@@ -376,26 +405,16 @@ onMounted(async () => {
       </table>
     </div>
 
-    <div class="ledger-pager">
-      <span>{{ pagerLabel }}</span>
-      <div class="row-actions">
-        <button
-          type="button"
-          class="btn btn-ghost"
-          :disabled="loading || filters.page <= 0"
-          @click="prevPage"
-        >
-          ← Prev
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost"
-          :disabled="loading || filters.page + 1 >= totalPages"
-          @click="nextPage"
-        >
-          Next →
-        </button>
-      </div>
-    </div>
+    <TablePager
+      :label="pagerLabel"
+      :page="filters.page"
+      :total-pages="totalPages"
+      :page-size="pageSize"
+      :page-size-options="pageSizeOptions"
+      :disabled="loading"
+      @prev="prevPage"
+      @next="nextPage"
+      @change-size="onPageSizeChange"
+    />
   </div>
 </template>

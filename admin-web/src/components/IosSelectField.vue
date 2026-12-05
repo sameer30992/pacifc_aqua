@@ -4,7 +4,7 @@ import PaAvatar from '@/components/PaAvatar.vue'
 
 const props = defineProps({
   modelValue: { type: [String, Number], default: '' },
-  /** { value, label, sub?, photo?, image?, kind?: 'user'|'customer' } */
+  /** { value, label, sub?, ico?, photo?, image?, kind?: 'user'|'customer' } */
   options: { type: Array, default: () => [] },
   ariaLabel: { type: String, default: 'Select' },
   placeholder: { type: String, default: 'Select' },
@@ -221,11 +221,15 @@ watch(
       v-else
       type="button"
       class="ios-select-trigger"
+      :class="{ 'has-ico': !!selectedOption?.ico }"
       :aria-label="ariaLabel"
       :aria-expanded="open ? 'true' : 'false'"
       aria-haspopup="listbox"
       @click="toggle"
     >
+      <span v-if="selectedOption?.ico" class="ios-select-ico" aria-hidden="true">
+        {{ selectedOption.ico }}
+      </span>
       <span class="ios-select-label" :class="{ 'is-placeholder': !selectedOption }">
         {{ displayLabel }}
       </span>
@@ -259,7 +263,7 @@ watch(
           class="ios-select-option"
           :class="{
             'is-active': String(opt.value) === String(modelValue),
-            'has-media': !!(opt.photo || opt.image || opt.kind),
+            'has-media': !!(opt.photo || opt.image || opt.kind || opt.ico),
           }"
           :aria-selected="String(opt.value) === String(modelValue) ? 'true' : 'false'"
           @mousedown.prevent="pick(opt)"
@@ -271,13 +275,14 @@ watch(
             alt=""
           />
           <PaAvatar
-            v-else-if="opt.kind || opt.photo || (opt.value !== '' && opt.value != null && !opt.image)"
+            v-else-if="opt.kind || opt.photo"
             class="ios-select-option-av"
             :name="opt.label"
             :photo="opt.photo"
             :kind="opt.kind || 'initials'"
             size="sm"
           />
+          <span v-else-if="opt.ico" class="ios-select-ico" aria-hidden="true">{{ opt.ico }}</span>
           <span class="ios-select-option-text">
             <span class="ios-select-option-main">{{ opt.label }}</span>
             <small v-if="opt.sub" class="ios-select-option-sub">{{ opt.sub }}</small>
@@ -368,6 +373,25 @@ watch(
     inset 0 2px 5px rgba(40, 30, 80, 0.16));
   filter: brightness(0.97);
   transition-duration: 0.05s;
+}
+
+.ios-select-ico {
+  flex-shrink: 0;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 0.4rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1;
+  background: rgba(124, 108, 240, 0.12);
+  color: var(--deep, #2c2548);
+}
+
+.ios-select-option.is-active .ios-select-ico {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
 }
 
 .ios-select-label {

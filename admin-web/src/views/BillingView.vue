@@ -1,16 +1,21 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import html2pdf from 'html2pdf.js'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
-import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import TablePager from '@/components/TablePager.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
+import { apiErrorMessage } from '@/utils/apiError'
+import { moneyRangeError } from '@/utils/money'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
+const helpersStore = useHelpersStore()
 
 const GST_RATE = 0.05 // packaged drinking water HSN 2201 · 5%
 const HSN_CODE = '2201'
@@ -21,18 +26,37 @@ const selected = ref(null)
 const ledger = ref(null)
 const bill = ref(null)
 const products = ref([])
-const helpers = ref([])
 const error = ref('')
+
+/** Live customer from store so avatar/name updates after edit elsewhere. */
+const displayCustomer = computed(() => {
+  if (!selected.value?.id) return selected.value
+  const live = customersStore.byId(selected.value.id)
+  if (!live) return selected.value
+  return { ...selected.value, ...live }
+})
+
+const helpers = computed(() => helpersStore.list)
 const showAdd = ref(false)
 const showBillPreview = ref(false)
 const billWithSeal = ref(false)
 const billPreviewBusy = ref(false)
-const viewAllDues = ref(false)
+const monthMenuOpen = ref(false)
+const yearMenuOpen = ref(false)
+const monthBtnEl = ref(null)
+const yearBtnEl = ref(null)
+const periodMenuPos = ref({ top: 0, left: 0, minWidth: 184 })
+const page = ref(0)
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
 
-const period = reactive({
-  month: new Date().getMonth() + 1,
-  year: new Date().getFullYear(),
-})
+const now = new Date()
+const yearOptions = [now.getFullYear() + 1, now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2]
+  .filter((y, i, arr) => arr.indexOf(y) === i)
+  .sort((a, b) => b - a)
+
+const selectedMonths = ref([now.getMonth() + 1])
+const selectedYears = ref([now.getFullYear()])
 
 const confirmState = reactive({
   open: false,
@@ -41,6 +65,8 @@ const confirmState = reactive({
   confirmLabel: 'OK',
   cancelLabel: 'Close',
   danger: false,
+  optionLabel: '',
+  optionChecked: false,
 })
 let confirmResolve = null
 
@@ -50,11 +76,17 @@ const visitForm = reactive({
   amountPaid: 0,
   paymentMode: 'CASH',
   remarks: '',
+  visitAt: '',
 })
 
 const monthNames = [
   '', 'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+const monthShort = [
+  '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ]
 
 /** Short header for ledger columns (e.g. "20 Ltr Jar" → "Jar", "500 ml" → "500"). */
@@ -104,32 +136,117 @@ const productCols = computed(() => {
   return cols
 })
 
-const ledgerColCount = computed(() => 5 + productCols.value.length)
+const ledgerColCount = computed(() => 6 + productCols.value.length)
 
-const periodLabel = computed(() =>
-  viewAllDues.value
-    ? 'Customer DUES · all unpaid visits'
-    : `Customer BILL · ${monthNames[period.month]} ${period.year}`,
+const allMonthsSelected = computed(() => selectedMonths.value.length === 12)
+const allYearsSelected = computed(() =>
+  yearOptions.length > 0 && selectedYears.value.length === yearOptions.length,
 )
 
-/** Lines with running previous-due (balance before that visit). */
+const monthsLabel = computed(() => {
+  const ms = [...selectedMonths.value].sort((a, b) => a - b)
+  if (!ms.length) return 'No months'
+  if (ms.length === 12) return 'All months'
+  if (ms.length <= 3) return ms.map((m) => monthShort[m]).join(', ')
+  return `${ms.length} months`
+})
+
+const yearsLabel = computed(() => {
+  const ys = [...selectedYears.value].sort((a, b) => a - b)
+  if (!ys.length) return 'No years'
+  if (ys.length === yearOptions.length) return 'All years'
+  if (ys.length <= 2) return ys.join(', ')
+  return `${ys.length} years`
+})
+
+const periodLabel = computed(() => {
+  const ms = [...selectedMonths.value].sort((a, b) => a - b)
+  const ys = [...selectedYears.value].sort((a, b) => a - b)
+  if (!ms.length || !ys.length) return 'Customer BILL · select period'
+  if (ms.length === 1 && ys.length === 1) {
+    return `Customer BILL · ${monthNames[ms[0]]} ${ys[0]}`
+  }
+  if (allMonthsSelected.value && allYearsSelected.value) {
+    return 'Customer BILL · all periods'
+  }
+  return `Customer BILL · ${monthsLabel.value} · ${yearsLabel.value}`
+})
+
+const previousBalance = computed(() => Number(ledger.value?.previousBalance || 0))
+
+/**
+ * Lines with khata-style running dues:
+ * - prevDue = outstanding BEFORE this visit
+ * - balanceAfter = outstanding AFTER (prevDue + amount − paid)
+ * Visit.balance alone can be negative on payment-against-prior rows; closing due is what ops need.
+ */
 const ledgerRows = computed(() => {
   const lines = ledger.value?.lines || []
-  let running = 0
+  let running = previousBalance.value
   return lines.map((line) => {
     const prevDue = running
-    running += Number(line.balance || 0)
-    return { ...line, prevDue }
+    const amount = Number(line.amount || 0)
+    const paid = Number(line.paid || 0)
+    const lineDelta = Number(line.balance != null ? line.balance : amount - paid)
+    running = prevDue + lineDelta
+    return {
+      ...line,
+      prevDue,
+      lineDelta,
+      balanceAfter: running,
+    }
   })
 })
 
+/** Closing outstanding after the last line in the selected period. */
+const closingDue = computed(() => {
+  const rows = ledgerRows.value
+  if (rows.length) return rows[rows.length - 1].balanceAfter
+  return previousBalance.value
+})
+
+const totalLedgerPages = computed(() =>
+  Math.max(1, Math.ceil(ledgerRows.value.length / pageSize.value) || 1),
+)
+
+const pagedLedgerRows = computed(() => {
+  const start = page.value * pageSize.value
+  return ledgerRows.value.slice(start, start + pageSize.value)
+})
+
+const ledgerPagerLabel = computed(() => {
+  const n = ledgerRows.value.length
+  if (!n) return 'No lines in selected period'
+  const start = page.value * pageSize.value + 1
+  const end = Math.min((page.value + 1) * pageSize.value, n)
+  return `Showing ${start}–${end} of ${n}`
+})
+
+function prevLedgerPage() {
+  if (page.value <= 0) return
+  page.value -= 1
+}
+
+function nextLedgerPage() {
+  if (page.value + 1 >= totalLedgerPages.value) return
+  page.value += 1
+}
+
+function onLedgerPageSize(n) {
+  pageSize.value = Number(n) || pageSize.value
+  page.value = 0
+}
+
 const visitCustomer = computed(() => {
-  if (!selected.value) return null
+  const c = displayCustomer.value
+  if (!c) return null
   return {
-    name: selected.value.name,
-    avatarPath: selected.value.avatarPath,
-    due: selected.value.outstanding,
-    area: selected.value.cityArea,
+    name: c.name,
+    avatarPath: c.avatarPath,
+    phone: c.phone,
+    cardNo: c.cardNo,
+    due: c.outstanding,
+    area: c.cityArea,
   }
 })
 
@@ -152,24 +269,132 @@ function qtyFor(line, col) {
   return 0
 }
 
+function paidClass(n) {
+  return Number(n) > 0 ? 'bill-amt-paid' : ''
+}
+
+function balanceClass(n) {
+  const v = Number(n) || 0
+  if (v > 0) return 'bill-amt-balance'
+  if (v < 0) return 'bill-amt-credit'
+  return 'bill-amt-clear'
+}
+
+function toggleMonth(m) {
+  const set = new Set(selectedMonths.value)
+  if (set.has(m)) {
+    if (set.size === 1) return
+    set.delete(m)
+  } else {
+    set.add(m)
+  }
+  selectedMonths.value = [...set].sort((a, b) => a - b)
+}
+
+function toggleYear(y) {
+  const set = new Set(selectedYears.value)
+  if (set.has(y)) {
+    if (set.size === 1) return
+    set.delete(y)
+  } else {
+    set.add(y)
+  }
+  selectedYears.value = [...set].sort((a, b) => a - b)
+}
+
+function toggleAllMonths() {
+  selectedMonths.value = allMonthsSelected.value
+    ? [now.getMonth() + 1]
+    : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+}
+
+function toggleAllYears() {
+  selectedYears.value = allYearsSelected.value
+    ? [now.getFullYear()]
+    : [...yearOptions]
+}
+
+function closePeriodMenus() {
+  monthMenuOpen.value = false
+  yearMenuOpen.value = false
+}
+
+function placePeriodMenu(btn) {
+  if (!btn) return
+  const r = btn.getBoundingClientRect()
+  const minWidth = Math.max(184, r.width)
+  let left = r.left
+  if (left + minWidth > window.innerWidth - 8) {
+    left = Math.max(8, r.right - minWidth)
+  }
+  let top = r.bottom + 6
+  const estH = 260
+  if (top + estH > window.innerHeight - 8) {
+    top = Math.max(8, r.top - estH - 6)
+  }
+  periodMenuPos.value = { top, left, minWidth }
+}
+
+async function toggleMonthMenu() {
+  const next = !monthMenuOpen.value
+  yearMenuOpen.value = false
+  monthMenuOpen.value = next
+  if (next) {
+    await nextTick()
+    placePeriodMenu(monthBtnEl.value)
+  }
+}
+
+async function toggleYearMenu() {
+  const next = !yearMenuOpen.value
+  monthMenuOpen.value = false
+  yearMenuOpen.value = next
+  if (next) {
+    await nextTick()
+    placePeriodMenu(yearBtnEl.value)
+  }
+}
+
+function onDocPointerDown(ev) {
+  const t = ev.target
+  if (!(t instanceof Element)) return
+  if (t.closest('.bill-period-multi')) return
+  if (t.closest('.bill-period-multi-menu-float')) return
+  closePeriodMenus()
+}
+
+function onPeriodMenuReposition() {
+  if (monthMenuOpen.value) placePeriodMenu(monthBtnEl.value)
+  else if (yearMenuOpen.value) placePeriodMenu(yearBtnEl.value)
+}
+
 async function selectCustomer(c) {
   q.value = ''
   selected.value = c
-  // If customer has outstanding, show All dues so unpaid rows are visible
-  viewAllDues.value = Number(c.outstanding || 0) > 0
+  // Default to current month/year; Select all if they want the full history
+  if (!selectedMonths.value.length) selectedMonths.value = [now.getMonth() + 1]
+  if (!selectedYears.value.length) selectedYears.value = [now.getFullYear()]
   await loadLedger()
 }
 
 async function loadLedger() {
   if (!selected.value) return
+  if (!selectedMonths.value.length || !selectedYears.value.length) {
+    ledger.value = null
+    return
+  }
   const { data } = await http.get(`/billing/customers/${selected.value.id}/ledger`, {
     params: {
-      year: period.year,
-      month: viewAllDues.value ? 0 : period.month,
+      years: selectedYears.value,
+      months: selectedMonths.value,
+    },
+    paramsSerializer: {
+      indexes: null, // years=2026&years=2025&months=7
     },
   })
   ledger.value = data
   bill.value = null
+  page.value = 0
 }
 
 function askConfirm(opts) {
@@ -178,10 +403,17 @@ function askConfirm(opts) {
   confirmState.confirmLabel = opts.confirmLabel || 'OK'
   confirmState.cancelLabel = opts.cancelLabel || 'Close'
   confirmState.danger = !!opts.danger
+  confirmState.optionLabel = opts.optionLabel || ''
+  confirmState.optionChecked = !!opts.optionDefault
   confirmState.open = true
   return new Promise((resolve) => {
     confirmResolve = resolve
   })
+}
+
+function lineHasGiven(line) {
+  const map = line?.givenByProduct || {}
+  return Object.values(map).some((q) => Number(q) > 0)
 }
 
 function closeConfirm(result) {
@@ -191,22 +423,73 @@ function closeConfirm(result) {
   if (resolve) resolve(!!result)
 }
 
-function clearAllDues() {
-  if (viewAllDues.value) viewAllDues.value = false
+async function removeLedgerEntry(line) {
+  if (!line?.visitId) return
+  const when = line.visitAt
+    ? new Date(line.visitAt).toLocaleString('en-IN')
+    : 'this entry'
+  const hasProducts = lineHasGiven(line)
+  const ok = await askConfirm({
+    title: 'Remove this bill entry?',
+    message:
+      `${when}\nAmount ${inr(line.amount)} · Paid ${inr(line.paid)}\n\n` +
+      'It will be soft-removed (kept in records, hidden from the ledger).' +
+      (hasProducts
+        ? '\n\nIf the goods were never delivered (or returned), tick restore stock below.'
+        : ''),
+    confirmLabel: 'Remove',
+    cancelLabel: 'Cancel',
+    danger: true,
+    optionLabel: hasProducts
+      ? 'Also restore factory stock (add Given qty back to inventory)'
+      : '',
+    optionDefault: false,
+  })
+  if (!ok) return
+  const restoreStock = hasProducts && !!confirmState.optionChecked
+  error.value = ''
+  try {
+    await http.post(`/visits/${line.visitId}/void`, {
+      reason: restoreStock
+        ? 'Removed from billing · stock restored'
+        : 'Removed from billing',
+      restoreStock,
+    })
+    await loadLedger()
+    if (selected.value?.id) {
+      const { data } = await http.get(`/customers/${selected.value.id}`)
+      selected.value = data
+      customersStore.upsert(data)
+      customersStore.refreshIfStale({ force: true }).catch(() => {})
+    }
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not remove bill entry')
+  }
 }
 
-function openAdd() {
+async function ensureProductsLoaded() {
+  if (Array.isArray(products.value) && products.value.length) return
+  try {
+    const { data } = await http.get('/products', { params: { activeOnly: true } })
+    products.value = Array.isArray(data) ? data : []
+  } catch {
+    products.value = []
+  }
+}
+
+async function openAdd() {
   if (!selected.value) {
     error.value = 'Select a customer first'
     return
   }
-  clearAllDues()
   visitForm.lines = []
   visitForm.amountPaid = 0
   visitForm.paymentMode = 'CASH'
   visitForm.remarks = ''
+  visitForm.visitAt = new Date().toISOString()
   visitForm.helperId = helpers.value[0]?.id || null
   error.value = ''
+  await ensureProductsLoaded()
   showAdd.value = true
 }
 
@@ -255,6 +538,10 @@ const billPaidTotal = computed(() =>
   Number(bill.value?.ledger?.totalPaid || 0),
 )
 
+const billPrevBalance = computed(() =>
+  Number(bill.value?.ledger?.previousBalance || 0),
+)
+
 const billTaxableTotal = computed(() =>
   billSheetLines.value.reduce((s, r) => s + r.taxable, 0),
 )
@@ -272,7 +559,10 @@ const billGrossTotal = computed(() =>
 )
 
 const billBalanceDue = computed(() =>
-  Math.max(0, billGrossTotal.value - billPaidTotal.value),
+  Math.max(
+    0,
+    billPrevBalance.value + billGrossTotal.value - billPaidTotal.value,
+  ),
 )
 
 const billDateLabel = computed(() =>
@@ -283,14 +573,31 @@ const billDateLabel = computed(() =>
   }),
 )
 
+const billPeriodPrintLabel = computed(() => {
+  const ys = bill.value?.ledger?.years || selectedYears.value
+  const ms = bill.value?.ledger?.months || selectedMonths.value
+  if (!ys?.length || !ms?.length) return '—'
+  let latestY = ys[0]
+  let latestM = ms[0]
+  for (const y of ys) {
+    for (const m of ms) {
+      if (y > latestY || (y === latestY && m > latestM)) {
+        latestY = y
+        latestM = m
+      }
+    }
+  }
+  return `Cumulative till ${monthNames[latestM]} ${latestY}`
+})
+
 const billPreviewTitle = computed(() =>
   billWithSeal.value ? 'Download bill' : 'Print bill',
 )
 
 const billSealHint = computed(() =>
   billWithSeal.value
-    ? 'Download · PDF with company seal'
-    : 'Print · A4 tax invoice',
+    ? 'Download · PDF with company seal · cumulative till selected period'
+    : 'Print · A4 tax invoice · cumulative till selected period',
 )
 
 const billActionLabel = computed(() =>
@@ -306,12 +613,14 @@ function money(n) {
 
 async function ensureBillPreview() {
   if (!selected.value) return null
+  if (!selectedMonths.value.length || !selectedYears.value.length) return null
   billPreviewBusy.value = true
   try {
     const { data } = await http.post('/billing/generate', {
       customerId: selected.value.id,
-      year: period.year,
-      month: period.month,
+      years: selectedYears.value,
+      months: selectedMonths.value,
+      cumulative: true,
     })
     bill.value = data
     return data
@@ -322,19 +631,18 @@ async function ensureBillPreview() {
 
 async function openBillPreview(withSeal) {
   if (!selected.value) return
-  if (viewAllDues.value) {
-    const ok = await askConfirm({
-      title: 'Select a month',
-      message:
-        'Print and download need a calendar month.\nTurn off the All dues switch, pick Month and Year, then try again.',
+  if (!selectedMonths.value.length || !selectedYears.value.length) {
+    await askConfirm({
+      title: 'Select a period',
+      message: 'Pick at least one month and year to print or download the bill.',
       confirmLabel: 'OK',
       cancelLabel: 'Close',
     })
-    if (ok) viewAllDues.value = false
     return
   }
   error.value = ''
   billWithSeal.value = !!withSeal
+  closePeriodMenus()
   await ensureBillPreview()
   showBillPreview.value = true
 }
@@ -408,63 +716,76 @@ async function addVisit() {
       })
       .filter((l) => l.qtyDiya > 0 || l.qtyMila > 0)
     if (!lines.length && !(visitForm.amountPaid > 0)) {
-      error.value = 'Add at least one product or payment'
+      error.value = 'Add at least one product or a payment amount'
       return
     }
-    if (!lines.length) {
-      error.value = 'Add at least one product qty'
+    const paidErr = moneyRangeError(visitForm.amountPaid)
+    if (paidErr) {
+      error.value = paidErr
       return
     }
     await http.post('/visits', {
       customerId: selected.value.id,
       helperId: visitForm.helperId,
+      visitAt: visitForm.visitAt || new Date().toISOString(),
       lines,
       amountPaid: Number(visitForm.amountPaid) || 0,
       paymentMode: visitForm.paymentMode,
-      remarks: visitForm.remarks,
+      remarks: visitForm.remarks || (lines.length ? undefined : 'Payment against previous dues'),
     })
     closeAdd()
-    // Fully paid lines disappear from “All dues” — show this month so the new bill is visible
-    const now = new Date()
-    period.month = now.getMonth() + 1
-    period.year = now.getFullYear()
-    viewAllDues.value = false
+    // Ensure current month/year are selected so the new line is visible
+    const m = now.getMonth() + 1
+    const y = now.getFullYear()
+    if (!selectedMonths.value.includes(m)) {
+      selectedMonths.value = [...selectedMonths.value, m].sort((a, b) => a - b)
+    }
+    if (!selectedYears.value.includes(y)) {
+      selectedYears.value = [...selectedYears.value, y].sort((a, b) => a - b)
+    }
     await loadLedger()
     const { data } = await http.get(`/customers/${selected.value.id}`)
     selected.value = data
     customersStore.upsert(data)
     customersStore.refreshIfStale({ force: true }).catch(() => {})
   } catch (e) {
-    error.value = e.response?.data?.message || 'Failed to add bill line'
+    error.value = apiErrorMessage(e, 'Failed to add bill line')
   }
 }
 
 watch(
-  () => [period.month, period.year],
+  () => [selectedMonths.value.slice(), selectedYears.value.slice()],
   () => {
-    if (viewAllDues.value) viewAllDues.value = false
-    else loadLedger()
+    loadLedger()
   },
 )
-watch(viewAllDues, loadLedger)
 
 onMounted(async () => {
-  const [p, h] = await Promise.all([
+  document.addEventListener('pointerdown', onDocPointerDown)
+  window.addEventListener('resize', onPeriodMenuReposition)
+  window.addEventListener('scroll', onPeriodMenuReposition, true)
+  const [p] = await Promise.all([
     http.get('/products', { params: { activeOnly: true } }),
-    http.get('/employees/helpers'),
+    helpersStore.ensureLoaded({ force: true }),
     customersStore.ensureLoaded(),
   ])
-  products.value = p.data
-  helpers.value = h.data
+  products.value = Array.isArray(p.data) ? p.data : []
   if (route.query.customerId) {
     const { data } = await http.get(`/customers/${route.query.customerId}`)
+    customersStore.upsert(data)
     await selectCustomer(data)
   }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown)
+  window.removeEventListener('resize', onPeriodMenuReposition)
+  window.removeEventListener('scroll', onPeriodMenuReposition, true)
 })
 </script>
 
 <template>
-  <div class="screen active sale-edit-dense bill-page">
+  <div class="screen active sale-edit-dense bill-page" :class="{ 'has-table-pager': !!selected }">
     <div class="sale-edit-top">
       <h2>Billing</h2>
       <div v-if="selected" class="bill-top-actions">
@@ -503,77 +824,84 @@ onMounted(async () => {
 
     <div v-if="selected" id="billSelectedPanel">
       <div class="cust-profile">
-        <PaAvatar :name="selected.name" :photo="selected.avatarPath" size="lg" class="cust-avatar" />
+        <PersonAvatar
+          type="customer"
+          class="cust-avatar"
+          :name="displayCustomer.name"
+          :photo="displayCustomer.avatarPath"
+          :phone="displayCustomer.phone"
+          :address="displayCustomer.cityArea"
+          :card-no="displayCustomer.cardNo"
+          :balance="displayCustomer.outstanding"
+          size="lg"
+        />
         <div class="cust-profile-main">
           <div class="cust-profile-top">
-            <strong>{{ selected.name }}</strong>
-            <span class="cust-chip">Card · {{ selected.cardNo || '—' }}</span>
+            <strong>{{ displayCustomer.name }}</strong>
+            <span class="cust-chip">Card · {{ displayCustomer.cardNo || '—' }}</span>
           </div>
           <div class="cust-profile-lines">
-            <a v-if="selected.phone" class="cust-line cust-phone" :href="`tel:${selected.phone}`">
+            <a
+              v-if="displayCustomer.phone"
+              class="cust-line cust-phone"
+              :href="`tel:${displayCustomer.phone}`"
+            >
               <span class="cust-ico" aria-hidden="true">☎</span>
-              <span>{{ selected.phone }}</span>
+              <span>{{ displayCustomer.phone }}</span>
             </a>
             <span v-else class="cust-line muted">
               <span class="cust-ico" aria-hidden="true">☎</span>
               <span>No contact</span>
             </span>
-            <span class="cust-line" :class="{ muted: !selected.cityArea }">
+            <span class="cust-line" :class="{ muted: !displayCustomer.cityArea }">
               <span class="cust-ico" aria-hidden="true">⌂</span>
-              <span>{{ selected.cityArea || 'No address' }}</span>
+              <span>{{ displayCustomer.cityArea || 'No address' }}</span>
             </span>
           </div>
         </div>
-        <div class="cust-profile-due">
-          <span>Due</span>
-          <strong>{{ inr(selected.outstanding) }}</strong>
+        <div
+          class="cust-profile-due"
+          :class="{ 'is-credit': Number(displayCustomer.outstanding) < 0 }"
+        >
+          <span>{{ Number(displayCustomer.outstanding) < 0 ? 'Advance' : 'Due' }}</span>
+          <strong>{{ inr(displayCustomer.outstanding) }}</strong>
         </div>
       </div>
+
+      <p v-if="error && !showAdd" class="form-banner-error" role="alert">{{ error }}</p>
 
       <div class="bill-ledger-panel">
         <div class="sale-qty-head bill-ledger-toolbar">
           <span>{{ periodLabel }}</span>
           <div class="bill-ledger-actions">
-            <label
-              class="bill-dues-switch"
-              :class="{ 'is-on': viewAllDues }"
-              title="Show all unpaid visits across months"
-            >
-              <span>All dues</span>
-              <input
-                v-model="viewAllDues"
-                type="checkbox"
-                role="switch"
-                aria-label="Show all unpaid dues"
-              />
-              <span class="bill-dues-track" aria-hidden="true">
-                <span class="bill-dues-knob" />
-              </span>
-            </label>
-            <label class="bill-period-field">
-              <span>Month</span>
-              <select
-                v-model.number="period.month"
-                aria-label="Bill month"
-                @mousedown="clearAllDues"
-                @focus="clearAllDues"
+            <div class="bill-period-multi" :class="{ 'is-open': monthMenuOpen }">
+              <span class="bill-period-multi-label">Month</span>
+              <button
+                ref="monthBtnEl"
+                type="button"
+                class="bill-period-multi-btn"
+                :aria-expanded="monthMenuOpen"
+                aria-haspopup="listbox"
+                @click="toggleMonthMenu"
               >
-                <option v-for="m in 12" :key="m" :value="m">{{ monthNames[m] }}</option>
-              </select>
-            </label>
-            <label class="bill-period-field">
-              <span>Year</span>
-              <select
-                v-model.number="period.year"
-                aria-label="Bill year"
-                @mousedown="clearAllDues"
-                @focus="clearAllDues"
+                {{ monthsLabel }}
+              </button>
+            </div>
+
+            <div class="bill-period-multi" :class="{ 'is-open': yearMenuOpen }">
+              <span class="bill-period-multi-label">Year</span>
+              <button
+                ref="yearBtnEl"
+                type="button"
+                class="bill-period-multi-btn"
+                :aria-expanded="yearMenuOpen"
+                aria-haspopup="listbox"
+                @click="toggleYearMenu"
               >
-                <option :value="2026">2026</option>
-                <option :value="2025">2025</option>
-                <option :value="2024">2024</option>
-              </select>
-            </label>
+                {{ yearsLabel }}
+              </button>
+            </div>
+
             <button type="button" class="btn btn-primary btn-sm" @click="openAdd">＋ Add New Bill</button>
           </div>
         </div>
@@ -582,44 +910,90 @@ onMounted(async () => {
           <table class="data-table bill-ledger-table">
             <thead>
               <tr>
-                <th>Date / time</th>
+                <th scope="col">Date / time</th>
                 <th
                   v-for="col in productCols"
                   :key="col.key"
+                  scope="col"
                   :title="col.name"
                 >
                   {{ col.header }}
                 </th>
-                <th>Amount</th>
-                <th>Paid</th>
-                <th>Balance</th>
-                <th>Prev. due</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Paid</th>
+                <th scope="col">Prev. due</th>
+                <th scope="col">Balance</th>
+                <th scope="col" class="bill-ledger-actions-col" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in ledgerRows" :key="line.visitId">
+              <tr v-for="line in pagedLedgerRows" :key="line.visitId">
                 <td>{{ new Date(line.visitAt).toLocaleString('en-IN') }}</td>
                 <td v-for="col in productCols" :key="col.key">{{ qtyFor(line, col) || '—' }}</td>
                 <td>{{ inr(line.amount) }}</td>
-                <td>{{ inr(line.paid) }}</td>
-                <td>{{ inr(line.balance) }}</td>
-                <td>{{ line.prevDue ? inr(line.prevDue) : '—' }}</td>
+                <td :class="paidClass(line.paid)">{{ inr(line.paid) }}</td>
+                <td :class="balanceClass(line.prevDue)">
+                  {{ Number(line.prevDue) ? inr(line.prevDue) : '—' }}
+                </td>
+                <td :class="balanceClass(line.balanceAfter)">{{ inr(line.balanceAfter) }}</td>
+                <td class="bill-ledger-actions-col">
+                  <button
+                    type="button"
+                    class="line-remove bill-ledger-remove"
+                    title="Remove entry"
+                    :aria-label="`Remove bill entry from ${new Date(line.visitAt).toLocaleString('en-IN')}`"
+                    @click="removeLedgerEntry(line)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
+                      />
+                    </svg>
+                  </button>
+                </td>
               </tr>
-              <tr v-if="!ledgerRows.length">
-                <td :colspan="ledgerColCount">{{ viewAllDues ? 'No unpaid visits' : 'No lines this month' }}</td>
+              <tr v-if="!pagedLedgerRows.length">
+                <td :colspan="ledgerColCount">No lines in selected period</td>
               </tr>
             </tbody>
             <tfoot v-if="ledger">
               <tr>
                 <td :colspan="1 + productCols.length"><strong>Totals</strong></td>
-                <td>{{ inr(ledger.totalAmount) }}</td>
-                <td>{{ inr(ledger.totalPaid) }}</td>
-                <td>{{ inr(ledger.totalBalance) }}</td>
-                <td></td>
+                <td title="Sum of bills in period">{{ inr(ledger.totalAmount) }}</td>
+                <td
+                  :class="paidClass(ledger.totalPaid)"
+                  title="Sum collected in period"
+                >
+                  {{ inr(ledger.totalPaid) }}
+                </td>
+                <td class="bill-total-prev" title="Opening due is not summed">—</td>
+                <td
+                  :class="balanceClass(closingDue)"
+                  :title="`Closing due · opening ${inr(previousBalance)} + period net`"
+                >
+                  {{ inr(closingDue) }}
+                </td>
+                <td class="bill-ledger-actions-col" aria-hidden="true" />
               </tr>
             </tfoot>
           </table>
         </div>
+
+        <TablePager
+          :label="ledgerPagerLabel"
+          :page="page"
+          :total-pages="totalLedgerPages"
+          :page-size="pageSize"
+          :page-size-options="pageSizeOptions"
+          @prev="prevLedgerPage"
+          @next="nextLedgerPage"
+          @change-size="onLedgerPageSize"
+        />
       </div>
 
     </div>
@@ -684,7 +1058,7 @@ onMounted(async () => {
                   <h3>Invoice Details</h3>
                   <div class="bill-kv"><span>Invoice No.</span><strong>{{ bill.billNo }}</strong></div>
                   <div class="bill-kv"><span>Date</span><strong>{{ billDateLabel }}</strong></div>
-                  <div class="bill-kv"><span>Period</span><strong>{{ periodLabel.replace('Customer BILL · ', '') }}</strong></div>
+                  <div class="bill-kv"><span>Period</span><strong>{{ billPeriodPrintLabel }}</strong></div>
                   <div class="bill-kv"><span>Reverse Charge</span><strong>No</strong></div>
                   <div class="bill-kv"><span>HSN</span><strong>{{ HSN_CODE }} (Packaged drinking water)</strong></div>
                 </div>
@@ -724,6 +1098,10 @@ onMounted(async () => {
                 </div>
                 <table class="bill-totals">
                   <tbody>
+                    <tr v-if="billPrevBalance">
+                      <td>Previous balance</td>
+                      <td>₹{{ money(billPrevBalance) }}</td>
+                    </tr>
                     <tr>
                       <td>Taxable value</td>
                       <td>₹{{ money(billTaxableTotal) }}</td>
@@ -775,12 +1153,80 @@ onMounted(async () => {
       </div>
     </Teleport>
 
+    <!-- Period menus teleported so sticky table overflow cannot clip them -->
+    <Teleport to="body">
+      <div
+        v-if="monthMenuOpen"
+        class="bill-period-multi-menu bill-period-multi-menu-float"
+        role="listbox"
+        aria-label="Select months"
+        :style="{
+          top: `${periodMenuPos.top}px`,
+          left: `${periodMenuPos.left}px`,
+          minWidth: `${periodMenuPos.minWidth}px`,
+        }"
+      >
+        <label class="bill-period-check bill-period-check-all">
+          <input
+            type="checkbox"
+            :checked="allMonthsSelected"
+            @change="toggleAllMonths"
+          />
+          <span>Select all</span>
+        </label>
+        <label
+          v-for="m in 12"
+          :key="m"
+          class="bill-period-check"
+        >
+          <input
+            type="checkbox"
+            :checked="selectedMonths.includes(m)"
+            @change="toggleMonth(m)"
+          />
+          <span>{{ monthNames[m] }}</span>
+        </label>
+      </div>
+      <div
+        v-if="yearMenuOpen"
+        class="bill-period-multi-menu bill-period-multi-menu-float"
+        role="listbox"
+        aria-label="Select years"
+        :style="{
+          top: `${periodMenuPos.top}px`,
+          left: `${periodMenuPos.left}px`,
+          minWidth: `${periodMenuPos.minWidth}px`,
+        }"
+      >
+        <label class="bill-period-check bill-period-check-all">
+          <input
+            type="checkbox"
+            :checked="allYearsSelected"
+            @change="toggleAllYears"
+          />
+          <span>Select all</span>
+        </label>
+        <label
+          v-for="y in yearOptions"
+          :key="y"
+          class="bill-period-check"
+        >
+          <input
+            type="checkbox"
+            :checked="selectedYears.includes(y)"
+            @change="toggleYear(y)"
+          />
+          <span>{{ y }}</span>
+        </label>
+      </div>
+    </Teleport>
+
     <VisitEntryModal
       :open="showAdd"
       title="Add New Bill"
       title-id="addBillTitle"
       submit-label="Add line to BILL"
-      products-label="Products · Given / Empty"
+      compact-products
       :products="products"
       :customer="visitCustomer"
       :error="error"
@@ -788,6 +1234,7 @@ onMounted(async () => {
       v-model:amount-paid="visitForm.amountPaid"
       v-model:payment-mode="visitForm.paymentMode"
       v-model:remarks="visitForm.remarks"
+      v-model:visit-at="visitForm.visitAt"
       @close="closeAdd"
       @submit="addVisit"
     />
@@ -799,6 +1246,8 @@ onMounted(async () => {
       :confirm-label="confirmState.confirmLabel"
       :cancel-label="confirmState.cancelLabel"
       :danger="confirmState.danger"
+      :option-label="confirmState.optionLabel"
+      v-model:option-checked="confirmState.optionChecked"
       @confirm="closeConfirm(true)"
       @cancel="closeConfirm(false)"
     />

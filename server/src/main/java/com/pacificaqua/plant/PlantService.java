@@ -180,7 +180,9 @@ public class PlantService {
   }
 
   private TripResponse toDto(PlantTrip t) {
-    String helperName = users.findById(t.getHelperId()).map(u -> u.getName()).orElse("");
+    var helper = users.findById(t.getHelperId()).orElse(null);
+    String helperName = helper != null ? helper.getName() : "";
+    String helperAvatar = helper != null ? helper.getAvatarPath() : null;
     List<TripLineResponse> lines = t.getLines().stream().map(l -> {
       String name = products.findById(l.getProductId()).map(Product::getName).orElse("?");
       return new TripLineResponse(
@@ -188,7 +190,7 @@ public class PlantService {
           l.getQtyReturnedFull(), l.getQtyEmpties(), l.getVarianceNote());
     }).toList();
     return new TripResponse(
-        t.getId(), t.getHelperId(), helperName, t.getStartedAt(), t.getClosedAt(),
+        t.getId(), t.getHelperId(), helperName, helperAvatar, t.getStartedAt(), t.getClosedAt(),
         t.getStatus(), t.getNotes(), lines);
   }
 }

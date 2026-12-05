@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import http from '@/api/http'
 import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
 import {
   APP_MODE_ADMIN,
   APP_MODE_FIELD,
@@ -57,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
     clearLegacyTokens()
     try {
       useCustomersStore().clear()
+      useHelpersStore().clear()
     } catch {
       /* pinia may not be ready during early boot */
     }

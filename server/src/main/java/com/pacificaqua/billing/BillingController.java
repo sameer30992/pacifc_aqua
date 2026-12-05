@@ -30,9 +30,9 @@ public class BillingController {
   @GetMapping("/customers/{id}/ledger")
   public CustomerLedger ledger(
       @PathVariable Long id,
-      @RequestParam int year,
-      @RequestParam int month) {
-    return billingService.ledger(id, year, month);
+      @RequestParam List<Integer> years,
+      @RequestParam List<Integer> months) {
+    return billingService.ledger(id, years, months);
   }
 
   @PostMapping("/generate")

@@ -2,12 +2,15 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
-import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import TablePager from '@/components/TablePager.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useHelpersStore } from '@/stores/helpers'
 import { ROLE_LABELS, assignableRoles, canEditStaff, canManageRole } from '@/utils/rbac'
 import { apiErrorMessage } from '@/utils/apiError'
 
 const auth = useAuthStore()
+const helpersStore = useHelpersStore()
 const rows = ref([])
 const loading = ref(false)
 const total = ref(0)
@@ -16,8 +19,8 @@ const q = ref('')
 const role = ref('')
 const status = ref('ACTIVE')
 const page = ref(0)
-const pageSize = ref(10)
-const pageSizeOptions = [10, 20, 50, 100]
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
 const showForm = ref(false)
 const error = ref('')
 const photoPreview = ref('')
@@ -46,10 +49,11 @@ const myAssignable = computed(() => (canEditStaff(auth.role) ? assignableRoles(a
 const showStaffActions = computed(() => canEditStaff(auth.role))
 
 const pagerLabel = computed(() => {
-  if (!total.value) return '0 employees'
+  if (loading.value) return 'Loading employees…'
+  if (!total.value) return 'No employees match filters'
   const from = page.value * pageSize.value + 1
   const to = Math.min((page.value + 1) * pageSize.value, total.value)
-  return `${from}–${to} of ${total.value}`
+  return `Showing ${from}–${to} of ${total.value}`
 })
 
 async function load() {
@@ -91,7 +95,8 @@ function onFilterChange() {
   load()
 }
 
-function onPageSizeChange() {
+function onPageSizeChange(n) {
+  if (n != null) pageSize.value = Number(n) || pageSize.value
   page.value = 0
   load()
 }
@@ -178,8 +183,11 @@ async function save() {
       password: form.password || undefined,
       avatarPath: form.avatarPath || null,
     }
-    if (form.id) await http.put(`/employees/${form.id}`, payload)
-    else await http.post('/employees', payload)
+    const { data } = form.id
+      ? await http.put(`/employees/${form.id}`, payload)
+      : await http.post('/employees', payload)
+    if (data) helpersStore.upsert(data)
+    else await helpersStore.fetchAll()
     showForm.value = false
     await load()
   } catch (e) {
@@ -215,6 +223,7 @@ async function confirmToggle() {
   try {
     if (action === 'deactivate') await http.post(`/employees/${e.id}/deactivate`)
     else await http.post(`/employees/${e.id}/activate`)
+    await helpersStore.fetchAll()
     await load()
   } catch (err) {
     error.value = apiErrorMessage(err, 'Status change failed')
@@ -230,7 +239,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="screen active">
+  <div class="screen active has-table-pager">
     <div class="ledger-head">
       <div>
         <h2>Employees</h2>
@@ -349,7 +358,16 @@ onMounted(load)
           <tr v-for="e in rows" :key="e.id">
             <td>
               <span class="person-cell">
-                <PaAvatar :name="e.name" :photo="e.avatarPath" kind="user" size="sm" />
+                <PersonAvatar
+                  type="employee"
+                  kind="user"
+                  :name="e.name"
+                  :photo="e.avatarPath"
+                  :phone="e.phone"
+                  :email="e.email"
+                  :role="e.role"
+                  size="sm"
+                />
                 <span>{{ e.name }}</span>
               </span>
             </td>
@@ -374,38 +392,17 @@ onMounted(load)
       </table>
     </div>
 
-    <div class="ledger-pager customers-pager">
-      <span class="customers-pager-count">{{ pagerLabel }}</span>
-      <div class="customers-pager-controls">
-        <label class="customers-pager-size">
-          <span>Rows</span>
-          <select
-            v-model.number="pageSize"
-            aria-label="Page size"
-            :disabled="loading"
-            @change="onPageSizeChange"
-          >
-            <option v-for="n in pageSizeOptions" :key="n" :value="n">{{ n }}</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="loading || page <= 0"
-          @click="prevPage"
-        >
-          ← Prev
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="loading || page + 1 >= totalPages"
-          @click="nextPage"
-        >
-          Next →
-        </button>
-      </div>
-    </div>
+    <TablePager
+      :label="pagerLabel"
+      :page="page"
+      :total-pages="totalPages"
+      :page-size="pageSize"
+      :page-size-options="pageSizeOptions"
+      :disabled="loading"
+      @prev="prevPage"
+      @next="nextPage"
+      @change-size="onPageSizeChange"
+    />
 
     <AppConfirmDialog
       :open="confirmState.open"

@@ -5,6 +5,7 @@ import com.pacificaqua.domain.enums.OrderStatus;
 import com.pacificaqua.domain.enums.PaymentMode;
 import com.pacificaqua.visit.VisitDtos.LineRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -19,17 +20,30 @@ public final class OrderDtos {
 
   public record CreateOrderRequest(
       @NotNull Long customerId,
-      @NotNull Long helperId,
-      OrderPriority priority,
-      Integer expectedHours,
+      Long helperId,
+      @NotNull Instant scheduledAt,
+      @Size(max = 500) String deliveryAddress,
+      @Size(max = 1000) String mapLink,
       @Size(max = 500) String notes,
+      @Digits(
+              integer = 10,
+              fraction = 2,
+              message = "is too large (max ₹9,99,99,99,999.99)")
+          BigDecimal advancePaid,
+      PaymentMode advancePaymentMode,
       @Valid List<OrderLineRequest> lines) {}
 
   public record DeliverOrderRequest(
       @NotEmpty @Valid List<LineRequest> lines,
-      @NotNull BigDecimal amountPaid,
+      @NotNull
+          @Digits(
+              integer = 10,
+              fraction = 2,
+              message = "is too large (max ₹9,99,99,99,999.99)")
+          BigDecimal amountPaid,
       @NotNull PaymentMode paymentMode,
-      @Size(max = 500) String remarks) {}
+      @Size(max = 500) String remarks,
+      Instant visitAt) {}
 
   public record OrderLineResponse(Long productId, String productName, Integer qty) {}
 
@@ -39,10 +53,20 @@ public final class OrderDtos {
       String customerName,
       String customerPhone,
       String customerArea,
+      String customerCardNo,
+      String customerAvatarPath,
       BigDecimal customerDue,
       Long helperId,
       String helperName,
+      String helperAvatarPath,
+      Instant scheduledAt,
+      String deliveryAddress,
+      String mapLink,
+      BigDecimal advancePaid,
+      PaymentMode advancePaymentMode,
+      /** Deprecated — kept for older clients; always NORMAL. */
       OrderPriority priority,
+      /** Deprecated — unused. */
       Integer expectedHours,
       String notes,
       OrderStatus status,
@@ -54,7 +78,10 @@ public final class OrderDtos {
       Long orderId,
       Long customerId,
       String customerName,
-      OrderPriority priority,
-      Integer expectedHours,
+      Instant scheduledAt,
+      String deliveryAddress,
+      String mapLink,
       Instant createdAt) {}
+
+  public record AddressSuggestion(String address, String mapLink) {}
 }

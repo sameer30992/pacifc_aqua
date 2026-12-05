@@ -21,8 +21,12 @@ public final class DashboardDtos {
   public record RecentSale(
       Long id,
       String visitNo,
+      Long customerId,
       String customerName,
+      String customerAvatarPath,
+      Long helperId,
       String helperName,
+      String helperAvatarPath,
       BigDecimal amount,
       String status) {}
 

@@ -82,7 +82,7 @@ const routes = [
         path: 'visit',
         name: 'helper-visit',
         component: () => import('@/views/helper/HelperVisitView.vue'),
-        meta: { tab: 'new' },
+        meta: { hideNav: true },
       },
       {
         path: 'success',
@@ -131,6 +131,12 @@ const routes = [
         name: 'helper-more',
         component: () => import('@/views/helper/HelperMoreView.vue'),
         meta: { tab: 'more' },
+      },
+      {
+        path: 'profile',
+        name: 'helper-profile',
+        component: () => import('@/views/helper/HelperProfileView.vue'),
+        meta: { hideNav: true },
       },
     ],
   },

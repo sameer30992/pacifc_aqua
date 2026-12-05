@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
-import PaAvatar from '@/components/PaAvatar.vue'
+import CustomerCardChip from '@/components/CustomerCardChip.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import TablePager from '@/components/TablePager.vue'
 import { customerInitials, avatarTone } from '@/utils/avatar'
 import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
@@ -34,8 +36,8 @@ const filters = reactive({
   sortBy: 'name',
   sortDir: 'asc',
 })
-const pageSize = ref(10)
-const pageSizeOptions = [10, 20, 50, 100]
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
 
 const form = reactive({
   id: null,
@@ -47,10 +49,11 @@ const form = reactive({
 })
 
 const pagerLabel = computed(() => {
-  if (!total.value) return '0 customers'
+  if (loading.value) return 'Loading customers…'
+  if (!total.value) return 'No customers match filters'
   const from = filters.page * pageSize.value + 1
   const to = Math.min((filters.page + 1) * pageSize.value, total.value)
-  return `${from}–${to} of ${total.value}`
+  return `Showing ${from}–${to} of ${total.value}`
 })
 
 function inr(n) {
@@ -101,7 +104,8 @@ function onBalanceChange() {
   load()
 }
 
-function onPageSizeChange() {
+function onPageSizeChange(n) {
+  if (n != null) pageSize.value = Number(n) || pageSize.value
   filters.page = 0
   load()
 }
@@ -321,7 +325,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="screen active customers-dense">
+  <div class="screen active customers-dense has-table-pager">
     <div class="ledger-head">
       <div>
         <h2>Customers</h2>
@@ -416,8 +420,22 @@ onBeforeUnmount(() => {
             <tr v-for="c in rows" :key="c.id">
               <td>
                 <span class="person-cell">
-                  <PaAvatar :name="c.name" :photo="c.avatarPath" size="sm" />
-                  <span>{{ c.name }}</span>
+                  <PersonAvatar
+                    type="customer"
+                    :name="c.name"
+                    :photo="c.avatarPath"
+                    :phone="c.phone"
+                    :address="c.cityArea"
+                    :card-no="c.cardNo"
+                    :balance="c.outstanding"
+                    :detail-to="{ name: 'billing', query: { customerId: c.id } }"
+                    detail-label="Open billing"
+                    size="sm"
+                  />
+                  <span class="person-cell-name-row">
+                    <span>{{ c.name }}</span>
+                    <CustomerCardChip :card-no="c.cardNo" />
+                  </span>
                 </span>
               </td>
               <td>{{ c.phone || '—' }}</td>
@@ -451,38 +469,17 @@ onBeforeUnmount(() => {
       </table>
     </div>
 
-    <div class="ledger-pager customers-pager">
-      <span class="customers-pager-count">{{ pagerLabel }}</span>
-      <div class="customers-pager-controls">
-        <label class="customers-pager-size">
-          <span>Rows</span>
-          <select
-            v-model.number="pageSize"
-            aria-label="Page size"
-            :disabled="loading"
-            @change="onPageSizeChange"
-          >
-            <option v-for="n in pageSizeOptions" :key="n" :value="n">{{ n }}</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="loading || filters.page <= 0"
-          @click="prevPage"
-        >
-          ← Prev
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="loading || filters.page + 1 >= totalPages"
-          @click="nextPage"
-        >
-          Next →
-        </button>
-      </div>
-    </div>
+    <TablePager
+      :label="pagerLabel"
+      :page="filters.page"
+      :total-pages="totalPages"
+      :page-size="pageSize"
+      :page-size-options="pageSizeOptions"
+      :disabled="loading"
+      @prev="prevPage"
+      @next="nextPage"
+      @change-size="onPageSizeChange"
+    />
 
     <Teleport to="body">
       <div

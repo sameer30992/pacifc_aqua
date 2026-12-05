@@ -4,7 +4,7 @@ import com.pacificaqua.domain.enums.PaymentMode;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.VisitStatus;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -23,17 +23,31 @@ public final class VisitDtos {
       @NotNull Long customerId,
       Long helperId,
       Instant visitAt,
-      @NotEmpty @Valid List<LineRequest> lines,
-      @NotNull BigDecimal amountPaid,
+      /** Empty allowed for payment-only collection against previous dues. */
+      @NotNull @Valid List<LineRequest> lines,
+      @NotNull
+          @Digits(
+              integer = 10,
+              fraction = 2,
+              message = "is too large (max ₹9,99,99,99,999.99)")
+          BigDecimal amountPaid,
       @NotNull PaymentMode paymentMode,
       @Size(max = 500) String remarks,
       @Size(max = 64) String clientRequestId) {}
 
   public record PaymentRequest(
-      @NotNull BigDecimal amount,
+      @NotNull
+          @Digits(
+              integer = 10,
+              fraction = 2,
+              message = "is too large (max ₹9,99,99,99,999.99)")
+          BigDecimal amount,
       @NotNull PaymentMode mode) {}
 
-  public record VoidRequest(@NotNull @Size(max = 500) String reason) {}
+  public record VoidRequest(
+      @NotNull @Size(max = 500) String reason,
+      /** When true, add Given qty back to factory product stock. */
+      Boolean restoreStock) {}
 
   public record LineResponse(
       Long productId,
@@ -50,8 +64,12 @@ public final class VisitDtos {
       String customerName,
       String customerPhone,
       String customerArea,
+      String customerCardNo,
+      String customerAvatarPath,
       Long helperId,
       String helperName,
+      String helperAvatarPath,
+      Long tripId,
       Instant visitAt,
       PaymentMode paymentMode,
       PaymentStatus paymentStatus,

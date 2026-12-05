@@ -22,7 +22,13 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       where v.visitAt >= :from and v.visitAt < :to
         and (:status is null or v.paymentStatus = :status)
         and (:helperId is null or v.helperId = :helperId)
-        and (:q is null or :q = '' or exists (
+        and (:tripId is null or v.plantTripId = :tripId)
+        and (:productId is null or exists (
+              select 1 from VisitLine vl
+              where vl.visit = v and vl.productId = :productId))
+        and (:q is null or :q = '' or lower(v.visitNo) like lower(concat('%', :q, '%'))
+              or (v.plantTripId is not null and concat('', v.plantTripId) = :q)
+              or exists (
               select 1 from Customer c where c.id = v.customerId and (
                 lower(c.name) like lower(concat('%', :q, '%'))
                 or c.phone like concat('%', :q, '%')
@@ -41,10 +47,14 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       @Param("status") PaymentStatus status,
       @Param("area") String area,
       @Param("helperId") Long helperId,
+      @Param("tripId") Long tripId,
+      @Param("productId") Long productId,
       Pageable pageable);
 
   List<Visit> findByCustomerIdAndStatusAndVisitAtGreaterThanEqualAndVisitAtLessThanOrderByVisitAtAsc(
       Long customerId, VisitStatus status, Instant from, Instant to);
+
+  List<Visit> findByCustomerIdAndStatusOrderByVisitAtAsc(Long customerId, VisitStatus status);
 
   @Query("""
       select v from Visit v
@@ -60,6 +70,15 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       where v.customerId = :customerId and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
       """)
   BigDecimal sumBalanceByCustomer(@Param("customerId") Long customerId);
+
+  @Query("""
+      select coalesce(sum(v.balance), 0) from Visit v
+      where v.customerId = :customerId
+        and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.visitAt < :before
+      """)
+  BigDecimal sumBalanceByCustomerBefore(
+      @Param("customerId") Long customerId, @Param("before") Instant before);
 
   @Query("""
       select max(v.updatedAt)

@@ -68,6 +68,8 @@ export const useCustomersStore = defineStore('customers', () => {
       )
     }
     activeCount.value = items.value.length
+    // Local edit — force next sync-meta check to revalidate against server.
+    customersRevision.value = null
     persist()
   }
 

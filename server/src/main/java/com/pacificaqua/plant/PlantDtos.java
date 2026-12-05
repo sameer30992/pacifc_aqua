@@ -42,6 +42,7 @@ public final class PlantDtos {
       Long id,
       Long helperId,
       String helperName,
+      String helperAvatarPath,
       Instant startedAt,
       Instant closedAt,
       PlantTripStatus status,

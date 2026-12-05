@@ -1,5 +1,6 @@
 package com.pacificaqua.auth;
 
+import com.pacificaqua.common.MediaLimits;
 import com.pacificaqua.domain.enums.UserRole;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -21,15 +22,17 @@ public final class AuthDtos {
       @NotBlank @Size(min = 6, max = 72) String password) {}
 
   /**
-   * Update own phone, password, and/or avatar.
+   * Update own name, phone, password, and/or avatar.
    * currentPassword required when changing phone or password.
    */
   public record ProfileUpdateRequest(
+      @Size(min = 2, max = 120) String name,
       @Size(min = 6, max = 72) String currentPassword,
       @Size(min = 10, max = 20) String phone,
       @Size(min = 6, max = 72) String newPassword,
       /** data URL, existing path, empty string to clear, or null to leave unchanged */
-      @Size(max = 2_500_000) String avatarPath) {}
+      @Size(max = MediaLimits.MAX_DATA_URL_CHARS, message = MediaLimits.SIZE_MESSAGE)
+          String avatarPath) {}
 
   public record RefreshRequest(@NotBlank String refreshToken) {}
 

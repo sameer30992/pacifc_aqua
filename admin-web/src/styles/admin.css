@@ -523,8 +523,7 @@ a.card:hover {
 .table-wrap {
   width: 100%;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -766,18 +765,44 @@ th {
   flex-shrink: 0;
 }
 
-/* Profile avatar lives trailing (Material/Visa): left slot stays for ← on child screens */
+/* Profile avatar — square circle, aligned with sync / lang controls */
 .phone-profile-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
   padding: 0;
   margin: 0;
-  border: 0;
-  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.22);
   cursor: pointer;
   border-radius: 999px;
   flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  line-height: 0;
+  aspect-ratio: 1 / 1;
+}
+
+.phone-profile-btn .pa-avatar,
+.phone-profile-btn .pa-av-sm {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.phone-profile-btn .pa-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  aspect-ratio: 1 / 1;
 }
 
 .phone-user-avatar {
@@ -819,17 +844,24 @@ th {
 }
 
 .lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  min-height: 2rem;
   border: 1px solid rgba(255, 255, 255, 0.55);
   background: rgba(255, 255, 255, 0.22);
   color: #fff;
   border-radius: 999px;
-  padding: 0.4rem 0.8rem;
+  padding: 0 0.8rem;
   font-size: 0.78rem;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   transition: background 0.18s ease;
+  flex-shrink: 0;
 }
 
 .lang-btn:hover {
@@ -1043,9 +1075,11 @@ th {
   bottom: 0.55rem;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.1rem;
-  padding: 0.42rem 0.28rem 0.38rem;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: stretch;
+  justify-items: stretch;
+  gap: 0.2rem;
+  padding: 0.42rem 0.35rem 0.38rem;
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 1.35rem;
   background:
@@ -1059,6 +1093,14 @@ th {
   backdrop-filter: blur(22px) saturate(180%);
 }
 
+.phone-nav.phone-nav-glass.phone-nav-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.phone-nav.phone-nav-glass.phone-nav-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .phone-nav.phone-nav-glass[hidden],
 .phone-nav.phone-nav-glass[style*="display: none"] {
   display: none !important;
@@ -1068,13 +1110,17 @@ th {
   position: relative;
   display: grid;
   justify-items: center;
+  align-content: center;
   gap: 0.18rem;
+  width: 100%;
+  margin: 0;
   padding: 0.28rem 0.1rem 0.22rem;
   color: #7a7190;
-  font-size: 0.58rem;
+  font-size: 0.62rem;
   font-weight: 700;
   border-radius: 0.95rem;
   min-height: 2.75rem;
+  box-sizing: border-box;
   transition: color 0.18s ease, background 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
 }
 
@@ -1102,6 +1148,7 @@ th {
   height: 1.85rem;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
 }
 
 .nav-ico {
@@ -1113,14 +1160,21 @@ th {
 
 .nav-dot {
   position: absolute;
-  top: -0.08rem;
-  right: -0.1rem;
+  top: -0.05rem;
+  right: -0.05rem;
   width: 0.52rem;
   height: 0.52rem;
   border-radius: 50%;
   background: #ef4444;
   border: 1.5px solid rgba(255, 255, 255, 0.95);
   box-shadow: 0 1px 4px rgba(239, 68, 68, 0.45);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.nav-dot.is-sync {
+  background: #f59e0b;
+  box-shadow: 0 1px 4px rgba(245, 158, 11, 0.45);
 }
 
 .nav-dot[hidden] {
@@ -1757,6 +1811,77 @@ body.admin-app {
   overflow: auto;
 }
 
+/* List pages: table scrolls; pager stays pinned to bottom of the main pane */
+.admin-main .screen.active.has-table-pager {
+  overflow: hidden;
+}
+
+.admin-main .screen.active.has-table-pager > .table-wrap,
+.admin-main .screen.active.has-table-pager > .ledger-table-wrap {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admin-main .screen.active.has-table-pager > #billSelectedPanel {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow: hidden;
+}
+
+.admin-main .screen.active.has-table-pager .bill-ledger-panel {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.admin-main .screen.active.has-table-pager .bill-ledger-wrap {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  min-width: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.admin-main .screen.active.has-table-pager .bill-ledger-panel > .table-pager {
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  margin-top: 0.45rem;
+  padding: 0.15rem 0 0.1rem;
+  background: rgba(252, 250, 255, 0.98);
+}
+
+.admin-main .screen.active.has-table-pager > .ledger-pager,
+.admin-main .screen.active.has-table-pager > .table-pager,
+.admin-main .screen.active.has-table-pager > .customers-pager {
+  flex-shrink: 0;
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+}
+
+.person-cell-name-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  min-width: 0;
+}
+
+.person-cell-name-row .cust-chip {
+  flex-shrink: 0;
+}
+
 .admin-main .screen.active > * {
   margin-top: 0;
 }
@@ -2205,15 +2330,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: center;
   align-self: center;
+  gap: 0.28rem;
+  box-sizing: border-box;
   color: var(--primary);
   border: 1px solid var(--glass-border);
   background: rgba(255, 255, 255, 0.72);
   border-radius: 999px;
-  padding: 0.35rem 0.7rem;
+  padding: 0.45rem 0.85rem;
   font-size: 0.75rem;
   font-weight: 700;
-  line-height: 1.2;
-  min-height: 2rem;
+  line-height: 1;
+  min-height: 2.1rem;
   cursor: pointer;
   margin: 0;
   flex-shrink: 0;
@@ -3054,6 +3181,16 @@ textarea.is-invalid {
   border-bottom: 0;
 }
 
+.ledger-table-wrap tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: rgba(237, 231, 255, 0.96);
+  font-size: inherit;
+  font-weight: 700;
+  box-shadow: 0 -4px 12px rgba(76, 58, 160, 0.06);
+}
+
 .ledger-table-wrap tbody td {
   padding: 0.55rem 0.65rem;
   border-bottom: 1px solid var(--line);
@@ -3103,6 +3240,17 @@ textarea.is-invalid {
   letter-spacing: -0.01em;
 }
 
+/* Empty return (↓n) — orange, shared admin + field */
+.prod-cell.is-empty {
+  border-color: rgba(234, 88, 12, 0.35);
+  background: rgba(255, 247, 237, 0.95);
+}
+
+.prod-cell.is-empty b {
+  color: #ea580c;
+  font-weight: 800;
+}
+
 .cell-stack {
   display: flex;
   flex-direction: column;
@@ -3121,15 +3269,17 @@ textarea.is-invalid {
   color: var(--muted);
 }
 
-.ledger-pager {
+.ledger-pager,
+.table-pager,
+.customers-pager {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 0.55rem;
   align-items: center;
   margin-top: 0.75rem;
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: 0.72rem;
+  font-weight: 650;
   color: var(--muted);
 }
 
@@ -3673,7 +3823,8 @@ input.sales-search[type="search"]::-webkit-search-results-decoration {
   backdrop-filter: blur(28px) saturate(1.8);
 }
 
-.cust-avatar {
+.cust-avatar,
+.cust-avatar .pa-avatar {
   width: 2.7rem;
   height: 2.7rem;
   border-radius: 50%;
@@ -3689,7 +3840,8 @@ input.sales-search[type="search"]::-webkit-search-results-decoration {
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12);
 }
 
-.cust-avatar img {
+.cust-avatar img,
+.cust-avatar .pa-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -3976,6 +4128,10 @@ a.cust-line:hover {
   color: var(--partial);
 }
 
+.cust-profile-due.is-credit strong {
+  color: var(--paid);
+}
+
 @media (max-width: 720px) {
   .cust-profile {
     grid-template-columns: auto 1fr;
@@ -4225,7 +4381,8 @@ a.cust-line:hover {
 }
 
 .screen.sale-edit-dense.bill-page {
-  min-height: auto;
+  /* Keep flex shrink so the ledger wrap is the scrollport (needed for sticky thead) */
+  min-height: 0;
   gap: 0.55rem;
 }
 
@@ -4240,6 +4397,13 @@ a.cust-line:hover {
 
 .screen.sale-edit-dense.bill-page .cust-profile {
   margin: 0;
+  flex: 0 0 auto;
+}
+
+.screen.sale-edit-dense.bill-page .sale-edit-top,
+.screen.sale-edit-dense.bill-page .sale-meta-row,
+.screen.sale-edit-dense.bill-page .bill-empty-hint {
+  flex: 0 0 auto;
 }
 
 .screen.sale-edit-dense.bill-page .bill-ledger-panel {
@@ -4459,35 +4623,203 @@ a.cust-line:hover {
 }
 
 .bill-ledger-panel {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.38));
+  /* Avoid backdrop-filter here — it breaks position:sticky inside the table wrap */
+  background: rgba(252, 250, 255, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.58);
   border-radius: var(--radius-lg);
   padding: 0.7rem 0.75rem 0.75rem;
-  flex: 1;
-  min-height: 12rem;
+  flex: 1 1 0%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
   box-shadow: var(--shadow-glass);
-  -webkit-backdrop-filter: blur(28px) saturate(1.8);
-  backdrop-filter: blur(28px) saturate(1.8);
 }
 
 .bill-ledger-panel .sale-qty-head,
 .bill-ledger-toolbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   margin-bottom: 0;
-  min-height: 2.25rem;
-  gap: 0.55rem;
-  flex-wrap: wrap;
+  min-height: 2.5rem;
+  gap: 0.75rem 1rem;
+  flex-wrap: nowrap;
+  background: rgba(252, 250, 255, 0.98);
+  padding: 0.15rem 0 0.45rem;
+}
+
+.bill-ledger-toolbar > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-bottom: 0.55rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .bill-ledger-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.55rem var(--btn-gap);
-  margin-left: auto;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 0.55rem 0.65rem;
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
+.bill-ledger-actions > .btn {
+  margin-bottom: 0;
+  align-self: flex-end;
+  flex-shrink: 0;
+}
+
+.bill-period-multi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 8.5rem;
+  margin: 0;
+  z-index: 1;
+}
+
+.bill-period-multi.is-open {
+  z-index: 50;
+}
+
+.bill-period-multi-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.bill-period-multi-btn {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: var(--radius-control);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  max-height: var(--control-h);
+  padding: 0 2rem 0 0.85rem;
+  box-sizing: border-box;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.4));
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.4)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%235C6578' d='M1.2 1.4 6 6.2l4.8-4.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat;
+  background-position: 0 0, right 0.75rem center;
+  background-size: auto, 0.7rem;
+  box-shadow: var(--shadow-control);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bill-period-multi.is-open .bill-period-multi-btn {
+  border-color: color-mix(in srgb, var(--primary) 45%, #fff);
+  box-shadow: 0 0 0 3px rgba(124, 108, 240, 0.16);
+}
+
+.bill-period-multi-menu {
+  position: absolute;
+  top: calc(100% + 0.28rem);
+  left: 0;
+  z-index: 60;
+  min-width: 12rem;
+  width: max-content;
+  max-height: 16rem;
+  overflow: auto;
+  padding: 0.35rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(124, 108, 240, 0.18);
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(40, 30, 80, 0.18);
+}
+
+/* Floated above sticky table chrome (teleported to body) */
+.bill-period-multi-menu-float {
+  position: fixed !important;
+  top: auto;
+  left: auto;
+  z-index: 1200;
+  max-height: min(16rem, calc(100vh - 1rem));
+}
+
+.bill-period-check {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.bill-period-check:hover {
+  background: rgba(124, 108, 240, 0.08);
+}
+
+.bill-period-check input {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.bill-period-check > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.bill-period-check-all {
+  border-bottom: 1px solid rgba(124, 108, 240, 0.12);
+  margin-bottom: 0.15rem;
+  padding-bottom: 0.45rem;
+  font-weight: 700;
+}
+
+.bill-amt-paid {
+  color: var(--paid) !important;
+  font-weight: 700 !important;
+}
+
+.bill-amt-balance {
+  color: var(--pending) !important;
+  font-weight: 700 !important;
+}
+
+.bill-amt-credit {
+  color: var(--paid) !important;
+  font-weight: 700 !important;
+}
+
+.bill-amt-clear {
+  color: var(--muted);
 }
 
 .bill-period-field {
@@ -4619,46 +4951,105 @@ a.cust-line:hover {
 }
 
 .bill-ledger-wrap {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 12rem;
+  min-width: 0;
   max-height: none;
   overflow: auto;
   border-radius: 0.55rem;
   border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.65);
+  background: #fff;
+  /* backdrop-filter on the scrollport breaks position:sticky for thead/tfoot */
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
+/* Fill the panel; min-width:max-content keeps horizontal scroll when many product cols. */
+.admin .table-wrap.bill-ledger-wrap .bill-ledger-table,
 .bill-ledger-table {
   font-size: 0.74rem !important;
+  border-collapse: separate !important;
+  border-spacing: 0;
+  width: 100% !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  margin: 0;
+  /* .data-table sets overflow:hidden which breaks sticky thead/tfoot */
+  overflow: visible !important;
+  table-layout: auto;
 }
 
+.admin .table-wrap.bill-ledger-wrap .bill-ledger-table th,
+.admin .table-wrap.bill-ledger-wrap .bill-ledger-table td,
 .bill-ledger-table th,
 .bill-ledger-table td {
-  padding: 0.5rem 0.55rem !important;
+  padding: 0.62rem 0.75rem !important;
   white-space: nowrap;
   vertical-align: middle;
+  box-sizing: border-box;
+  line-height: 1.25;
 }
 
 .bill-ledger-table thead th {
-  background: rgba(237, 231, 255, 0.92) !important;
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 2 !important;
+  background: #ede7ff !important;
+  box-shadow: 0 1px 0 rgba(124, 108, 240, 0.18);
+  letter-spacing: 0.02em;
+  padding-top: 0.55rem !important;
+  padding-bottom: 0.55rem !important;
 }
 
-.bill-ledger-table th:nth-child(n + 2),
-.bill-ledger-table td:nth-child(n + 2) {
+/* Qty / product columns: centered; can grow when the panel is wider
+   (skip trailing Amount/Paid/Prev/Balance/Actions). */
+.bill-ledger-table th:nth-child(n + 2):nth-last-child(n + 6),
+.bill-ledger-table td:nth-child(n + 2):nth-last-child(n + 6) {
+  text-align: center;
+  min-width: 3.6rem;
+  padding-left: 0.5rem !important;
+  padding-right: 0.5rem !important;
+}
+
+/* Money columns: Amount, Paid, Prev. due, Balance (before Actions) */
+.bill-ledger-table th:nth-last-child(n + 2):nth-last-child(-n + 5),
+.bill-ledger-table td:nth-last-child(n + 2):nth-last-child(-n + 5) {
   text-align: right;
+  min-width: 5.75rem;
+  padding-left: 0.9rem !important;
+  padding-right: 0.9rem !important;
 }
 
 .bill-ledger-table th:first-child,
 .bill-ledger-table td:first-child {
   text-align: left;
-  padding-left: 0.7rem !important;
+  width: 12%;
+  min-width: 9.75rem;
+  white-space: nowrap;
+  padding-left: 0.85rem !important;
+  padding-right: 0.75rem !important;
 }
 
-.bill-ledger-table th:last-child,
-.bill-ledger-table td:last-child {
-  padding-right: 0.7rem !important;
+.bill-ledger-table th.bill-ledger-actions-col,
+.bill-ledger-table td.bill-ledger-actions-col {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  max-width: 2.75rem;
+  padding-left: 0.35rem !important;
+  padding-right: 0.55rem !important;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.bill-ledger-table .bill-ledger-remove {
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 0.45rem;
+}
+
+.bill-ledger-table .bill-ledger-remove svg {
+  width: 0.85rem;
+  height: 0.85rem;
 }
 
 .bill-ledger-table tbody tr + tr td {
@@ -4666,11 +5057,21 @@ a.cust-line:hover {
 }
 
 .bill-ledger-table tfoot td {
-  font-weight: 800;
-  background: rgba(237, 231, 255, 0.75);
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 2 !important;
+  font-size: 0.74rem !important;
+  font-weight: 700;
+  background: #ede7ff !important;
   border-top: 1px solid var(--line);
-  padding-top: 0.6rem !important;
-  padding-bottom: 0.6rem !important;
+  box-shadow: 0 -4px 12px rgba(76, 58, 160, 0.06);
+  padding-top: 0.5rem !important;
+  padding-bottom: 0.5rem !important;
+}
+
+.bill-ledger-table tfoot .bill-total-prev {
+  color: var(--muted);
+  font-weight: 600;
 }
 
 .add-bill-modal .add-bill-panel {
@@ -5022,7 +5423,16 @@ a.cust-line:hover {
   background: rgba(255, 255, 255, 0.2);
 }
 
-.deliver-tender label {
+.deliver-tender-row {
+  --deliver-control-h: 3.35rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 0.55rem;
+  align-items: end;
+}
+
+.deliver-tender label,
+.deliver-tender-label {
   display: block;
   font-size: 0.62rem;
   font-weight: 800;
@@ -5030,6 +5440,42 @@ a.cust-line:hover {
   text-transform: uppercase;
   color: var(--muted);
   margin-bottom: 0.3rem;
+}
+
+.deliver-pay-select {
+  width: 100%;
+}
+
+.deliver-tender-row .deliver-tender-input {
+  height: var(--deliver-control-h);
+  min-height: var(--deliver-control-h);
+  box-sizing: border-box;
+  padding: 0 0.85rem;
+}
+
+.deliver-tender-row .deliver-pay-select .ios-select-trigger {
+  width: 100%;
+  height: var(--deliver-control-h) !important;
+  min-height: var(--deliver-control-h) !important;
+  box-sizing: border-box;
+  padding: 0 2rem 0 0.75rem;
+  border: 1.5px solid rgba(124, 108, 240, 0.28);
+  border-radius: 0.75rem;
+  background: var(--mist, rgba(245, 243, 255, 0.85));
+  box-shadow: none;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.deliver-tender-row .deliver-pay-select .ios-select-ico {
+  width: 1.55rem;
+  height: 1.55rem;
+  font-size: 0.85rem;
+}
+
+.deliver-pay-select.is-open .ios-select-trigger {
+  border-color: color-mix(in srgb, var(--primary) 45%, #fff);
+  box-shadow: 0 0 0 3px rgba(124, 108, 240, 0.16);
 }
 
 .deliver-tender-input {
@@ -5054,11 +5500,37 @@ a.cust-line:hover {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 1.35rem;
+  font-size: 1.2rem;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: -0.02em;
   outline: none;
+}
+
+.deliver-advance-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--paid);
+  letter-spacing: -0.01em;
+}
+
+.deliver-visit-at {
+  margin-top: 0.65rem;
+}
+
+.deliver-datetime-field {
+  width: 100%;
+}
+
+.deliver-datetime-field .ios-date-trigger {
+  height: 2.55rem;
+  min-height: 2.55rem;
+  border: 1.5px solid rgba(124, 108, 240, 0.28);
+  border-radius: 0.75rem;
+  background: var(--mist, rgba(245, 243, 255, 0.85));
+  box-shadow: none;
+  font-weight: 650;
 }
 
 .deliver-quick {
@@ -5132,6 +5604,11 @@ a.cust-line:hover {
 
   .deliver-pay-methods {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .deliver-tender-row {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 0.45rem;
   }
 }
 
@@ -5867,7 +6344,9 @@ a.cust-line:hover {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: var(--btn-gap);
+  justify-content: flex-end;
+  gap: 0.45rem;
+  flex-shrink: 0;
 }
 
 .sync-pill,
@@ -5982,7 +6461,12 @@ a.cust-line:hover {
   grid-template-columns: repeat(5, 1fr);
 }
 
-.phone-nav-5:not(.phone-nav-glass) button {
+.phone-nav-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.phone-nav-5:not(.phone-nav-glass) button,
+.phone-nav-4:not(.phone-nav-glass) button {
   font-size: 0.58rem;
   padding: 0.5rem 0.1rem;
 }
@@ -7117,6 +7601,22 @@ input[type="number"] {
   text-align: left;
 }
 
+.orders-page .orders-table .order-map-link {
+  display: inline-block;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0.1rem;
+  font-size: 0.72rem;
+  font-weight: 750;
+  color: var(--primary, #7c6cf0);
+  text-decoration: none;
+}
+
+.orders-page .orders-table .order-map-link:hover {
+  text-decoration: underline;
+}
+
 .orders-page .orders-table .person-cell,
 .orders-page .orders-table .person-cell-stack {
   max-width: 11rem;
@@ -7234,6 +7734,13 @@ input[type="number"] {
   height: var(--control-h);
   display: flex;
   align-items: center;
+}
+
+.sales-page .sales-product-filter {
+  flex: 0 1 11.5rem;
+  min-width: 9rem;
+  max-width: 14rem;
+  height: var(--control-h);
 }
 
 .sales-page .sales-helper-filter-wrap .helper-suggest-combo,
@@ -7664,6 +8171,133 @@ body:has(.new-order-modal) {
   margin: 0.25rem 0 0;
 }
 
+.new-order-form .order-advance-input {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  height: var(--control-h, 2.6rem);
+  min-height: var(--control-h, 2.6rem);
+  max-height: var(--control-h, 2.6rem);
+  padding: 0 0.85rem;
+  border: 1.5px solid rgba(124, 108, 240, 0.28);
+  border-radius: 0.75rem;
+  background: var(--mist, #f7f5ff);
+  box-shadow: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.new-order-form .order-advance-input:focus-within {
+  border-color: color-mix(in srgb, var(--primary, #7c6cf0) 45%, #fff);
+  box-shadow: 0 0 0 3px rgba(124, 108, 240, 0.16);
+}
+
+.new-order-form .order-advance-input > span {
+  flex-shrink: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--deep, #2d1e5a);
+}
+
+.new-order-form .order-advance-input input,
+.new-order-form .form-field .order-advance-input input,
+.new-order-form .form-grid .order-advance-input input {
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 1.5rem !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  font: inherit;
+  font-size: 0.95rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em;
+  color: var(--ink, #1e1a2e);
+  outline: none !important;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.new-order-form .order-advance-input input:hover,
+.new-order-form .order-advance-input input:focus,
+.new-order-form .form-field .order-advance-input input:hover,
+.new-order-form .form-field .order-advance-input input:focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.new-order-form .order-advance-input input::-webkit-outer-spin-button,
+.new-order-form .order-advance-input input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.new-order-form .order-advance-input:has(input:disabled) {
+  opacity: 0.65;
+}
+
+.new-order-form .order-advance-mode {
+  width: 100%;
+}
+
+.new-order-form .order-address-field {
+  position: relative;
+}
+
+.new-order-form .order-address-suggest {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  top: calc(100% - 1.1rem);
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.3rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(124, 108, 240, 0.2);
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(40, 30, 80, 0.16);
+}
+
+.new-order-form .order-address-suggest-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.new-order-form .order-address-suggest-item:hover {
+  background: rgba(124, 108, 240, 0.08);
+}
+
+.new-order-form .order-address-suggest-item strong {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
 .new-order-form .form-field.has-error input,
 .new-order-form .form-field.has-error .cust-search input {
   border-color: #e11d48;
@@ -8073,6 +8707,31 @@ body:has(.new-order-modal) {
   display: block;
 }
 
+.app-dialog-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.85rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(124, 108, 240, 0.18);
+  background: rgba(124, 108, 240, 0.06);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.app-dialog-option input {
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--primary, #7c6cf0);
+}
+
 .app-dialog-actions {
   display: flex;
   flex-wrap: nowrap;
@@ -8414,6 +9073,49 @@ body:has(.new-order-modal) {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+/* Sticky header + totals footer for all admin table widgets */
+.admin .table-wrap,
+.admin .ledger-table-wrap,
+.admin .bill-ledger-wrap {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  /* backdrop-filter creates a containing block and breaks sticky thead/tfoot */
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.admin .table-wrap table,
+.admin .ledger-table-wrap table,
+.admin .bill-ledger-wrap table {
+  border-collapse: separate !important;
+  border-spacing: 0;
+  overflow: visible !important;
+}
+
+.admin .table-wrap thead th,
+.admin .ledger-table-wrap thead th,
+.admin .bill-ledger-wrap thead th,
+.admin .data-table thead th {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 4;
+  background: #ede7ff;
+  box-shadow: 0 1px 0 rgba(124, 108, 240, 0.14);
+}
+
+.admin .table-wrap tfoot td,
+.admin .ledger-table-wrap tfoot td,
+.admin .bill-ledger-wrap tfoot td,
+.admin .data-table tfoot td {
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 4;
+  background: #ede7ff;
+  box-shadow: 0 -4px 12px rgba(76, 58, 160, 0.06);
+  font-size: inherit;
+  font-weight: 700;
 }
 
 .add-bill-modal .add-bill-panel {
@@ -8782,9 +9484,15 @@ body:has(.admin.nav-drawer-open) {
     width: 100%;
   }
 
-  .bill-period-field {
+  .bill-period-field,
+  .bill-period-multi {
     min-width: 0;
     flex: 1 1 7rem;
+  }
+
+  .bill-period-multi-btn {
+    max-width: none;
+    width: 100%;
   }
 
   .bill-ledger-actions .btn {

@@ -24,14 +24,25 @@ public final class BillingDtos {
       String address,
       String cardNo,
       BigDecimal due,
-      int year,
-      int month,
+      /** Carry-forward outstanding before the earliest selected period. */
+      BigDecimal previousBalance,
+      List<Integer> years,
+      List<Integer> months,
       List<LedgerLine> lines,
       BigDecimal totalAmount,
       BigDecimal totalPaid,
       BigDecimal totalBalance) {}
 
-  public record GenerateBillRequest(Long customerId, int year, int month) {}
+  /**
+   * @param years selected calendar years (for label / sequence)
+   * @param months selected calendar months 1–12
+   * @param cumulative when true, include all visits from the start through the latest selected month
+   */
+  public record GenerateBillRequest(
+      Long customerId,
+      List<Integer> years,
+      List<Integer> months,
+      Boolean cumulative) {}
 
   public record BillPreview(
       String billNo,

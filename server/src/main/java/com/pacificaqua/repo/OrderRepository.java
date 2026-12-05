@@ -16,14 +16,16 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
       where (:status is null or o.status = :status)
         and (:helperId is null or o.helperId = :helperId)
         and (:customerId is null or o.customerId = :customerId)
-        and (:from is null or o.createdAt >= :from)
-        and (:to is null or o.createdAt < :to)
-      order by o.createdAt desc
+        and (:unassigned = false or o.helperId is null)
+        and (:from is null or o.scheduledAt >= :from)
+        and (:to is null or o.scheduledAt < :to)
+      order by o.scheduledAt asc, o.id asc
       """)
   List<Order> search(
       @Param("status") OrderStatus status,
       @Param("helperId") Long helperId,
       @Param("customerId") Long customerId,
+      @Param("unassigned") boolean unassigned,
       @Param("from") Instant from,
       @Param("to") Instant to);
 
@@ -32,9 +34,32 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
       left join fetch o.lines
       where o.helperId = :helperId
         and o.status in :statuses
-      order by o.createdAt desc
+      order by o.scheduledAt asc, o.id asc
       """)
-  List<Order> findByHelperIdAndStatusInOrderByCreatedAtDesc(
+  List<Order> findByHelperIdAndStatusInOrderByScheduledAtAsc(
       @Param("helperId") Long helperId,
       @Param("statuses") List<OrderStatus> statuses);
+
+  @Query(
+      value =
+          """
+          SELECT delivery_address, map_link
+          FROM (
+            SELECT
+              delivery_address,
+              map_link,
+              MAX(CASE WHEN customer_id = :customerId THEN 1 ELSE 0 END) AS cust_rank,
+              MAX(id) AS last_id
+            FROM orders
+            WHERE delivery_address IS NOT NULL
+              AND delivery_address <> ''
+              AND (:q = '' OR LOWER(delivery_address) LIKE LOWER(CONCAT('%', :q, '%')))
+            GROUP BY delivery_address, map_link
+          ) t
+          ORDER BY cust_rank DESC, last_id DESC
+          LIMIT 20
+          """,
+      nativeQuery = true)
+  List<Object[]> suggestAddresses(
+      @Param("q") String q, @Param("customerId") Long customerId);
 }

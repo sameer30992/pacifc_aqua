@@ -2,7 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
+import IosSelectField from '@/components/IosSelectField.vue'
+import TablePager from '@/components/TablePager.vue'
 import { apiErrorMessage } from '@/utils/apiError'
+
+const UNIT_OPTIONS = [
+  { value: 'jar', label: 'Jar', sub: 'Returnable · empties allowed' },
+  { value: 'bottle', label: 'Bottle', sub: 'Sold by pack' },
+  { value: 'pouch', label: 'Pouch', sub: 'Sold by pack' },
+  { value: 'pcs', label: 'Pcs', sub: 'Accessory / other' },
+]
 
 const rows = ref([])
 const showForm = ref(false)
@@ -12,18 +21,67 @@ const menuPos = ref({ top: 0, left: 0 })
 const draftStock = reactive({})
 const savingStockId = ref(null)
 const photoFile = ref(null)
+const page = ref(0)
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
 
 const form = reactive({
   id: null,
   code: '',
   name: '',
-  category: 'Jar',
   unit: 'jar',
   defaultRate: 40,
+  caseQty: null,
   stock: 0,
   status: 'ACTIVE',
   imagePath: '/assets/products/icon-jar-20l.png',
 })
+
+/** Bottle / pouch products are sold by the pack. */
+function usesCasePack(unit) {
+  const u = String(unit || '').trim().toLowerCase()
+  return u === 'bottle' || u === 'pouch'
+}
+
+function caseQtyOf(p) {
+  const n = Number(p?.caseQty)
+  return Number.isFinite(n) && n > 1 ? n : null
+}
+
+function unitRateOf(p) {
+  if (p?.unitRate != null) return Number(p.unitRate)
+  const qty = caseQtyOf(p)
+  const rate = Number(p?.defaultRate)
+  if (!qty || !Number.isFinite(rate)) return null
+  return Math.round((rate / qty) * 100) / 100
+}
+
+const formUnitRate = computed(() => {
+  if (!usesCasePack(form.unit)) return null
+  const qty = Number(form.caseQty)
+  const rate = Number(form.defaultRate)
+  if (!Number.isFinite(qty) || qty <= 1 || !Number.isFinite(rate)) return null
+  return Math.round((rate / qty) * 100) / 100
+})
+
+const unitOptions = computed(() => {
+  const list = [...UNIT_OPTIONS]
+  const current = String(form.unit || '').trim().toLowerCase()
+  if (current && !list.some((o) => o.value === current)) {
+    list.unshift({ value: current, label: current })
+  }
+  return list
+})
+
+function onUnitChange(v) {
+  form.unit = String(v || 'jar').trim().toLowerCase() || 'jar'
+  if (!usesCasePack(form.unit)) form.caseQty = null
+}
+
+function unitLabel(unit) {
+  const u = String(unit || '').trim().toLowerCase()
+  return UNIT_OPTIONS.find((o) => o.value === u)?.label || unit || '—'
+}
 
 const confirmState = reactive({
   open: false,
@@ -36,6 +94,38 @@ const openMenuProduct = computed(() => {
   if (openMenuId.value == null) return null
   return rows.value.find((p) => p.id === openMenuId.value) || null
 })
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(rows.value.length / pageSize.value) || 1),
+)
+
+const pagedRows = computed(() => {
+  const start = page.value * pageSize.value
+  return rows.value.slice(start, start + pageSize.value)
+})
+
+const pagerLabel = computed(() => {
+  const n = rows.value.length
+  if (!n) return 'No products yet'
+  const start = page.value * pageSize.value + 1
+  const end = Math.min((page.value + 1) * pageSize.value, n)
+  return `Showing ${start}–${end} of ${n}`
+})
+
+function prevPage() {
+  if (page.value <= 0) return
+  page.value -= 1
+}
+
+function nextPage() {
+  if (page.value + 1 >= totalPages.value) return
+  page.value += 1
+}
+
+function onPageSizeChange(n) {
+  pageSize.value = Number(n) || pageSize.value
+  page.value = 0
+}
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -78,9 +168,9 @@ function openCreate() {
     id: null,
     code: '',
     name: '',
-    category: 'Jar',
     unit: 'jar',
     defaultRate: 40,
+    caseQty: null,
     stock: 0,
     status: 'ACTIVE',
     imagePath: '',
@@ -96,9 +186,9 @@ function openEdit(p) {
     id: p.id,
     code: p.code || '',
     name: p.name,
-    category: p.category || 'Jar',
     unit: p.unit || 'jar',
     defaultRate: Number(p.defaultRate) || 0,
+    caseQty: caseQtyOf(p),
     stock: Number(p.stock) || 0,
     status: p.status || 'ACTIVE',
     imagePath: p.imagePath || '',
@@ -134,12 +224,22 @@ async function save() {
     return
   }
   try {
+    const unit = form.unit.trim() || 'jar'
+    const caseQtyRaw = Number(form.caseQty)
+    const caseQty =
+      usesCasePack(unit) && Number.isFinite(caseQtyRaw) && caseQtyRaw > 1
+        ? Math.floor(caseQtyRaw)
+        : null
+    if (usesCasePack(unit) && !caseQty) {
+      error.value = 'Enter bottles / pouches per pack (e.g. 12, 24)'
+      return
+    }
     const payload = {
       code: form.code || undefined,
       name: form.name.trim(),
-      category: form.category.trim() || 'Jar',
-      unit: form.unit.trim() || 'jar',
+      unit,
       defaultRate: Number(form.defaultRate) || 0,
+      caseQty,
       stock: Math.max(0, Number(form.stock) || 0),
       status: form.status,
       imagePath: form.imagePath || null,
@@ -239,7 +339,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="screen active">
+  <div class="screen active has-table-pager">
     <div class="ledger-head">
       <div>
         <h2>Products</h2>
@@ -261,19 +361,51 @@ onBeforeUnmount(() => {
           <input v-model="form.name" type="text" placeholder="e.g. 20 Ltr Jar" />
         </div>
         <div class="form-field">
-          <label>Category</label>
-          <input v-model="form.category" type="text" placeholder="Jar / Bottle / Accessory" />
+          <label>Unit <span class="req">*</span></label>
+          <IosSelectField
+            :model-value="form.unit"
+            :options="unitOptions"
+            aria-label="Unit"
+            placeholder="Select unit"
+            @update:model-value="onUnitChange"
+          />
         </div>
         <div class="form-field">
-          <label>Unit</label>
-          <input v-model="form.unit" type="text" placeholder="jar" />
-        </div>
-        <div class="form-field">
-          <label>Default rate (₹) <span class="req">*</span></label>
+          <label>
+            {{ usesCasePack(form.unit) ? 'Pack price (₹)' : 'Default rate (₹)' }}
+            <span class="req">*</span>
+          </label>
           <input v-model.number="form.defaultRate" type="number" min="0" step="1" />
+          <p v-if="usesCasePack(form.unit)" class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+            Full pack price (what customers pay)
+          </p>
+        </div>
+        <div v-if="usesCasePack(form.unit)" class="form-field">
+          <label>Bottles per pack <span class="req">*</span></label>
+          <input
+            v-model.number="form.caseQty"
+            type="number"
+            min="2"
+            step="1"
+            placeholder="e.g. 12 or 24"
+          />
+          <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+            How many bottles/pouches in one pack
+          </p>
+        </div>
+        <div v-if="usesCasePack(form.unit)" class="form-field">
+          <label>Per bottle (₹)</label>
+          <input
+            type="text"
+            :value="formUnitRate != null ? formUnitRate : '—'"
+            disabled
+          />
+          <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+            Calculated from pack price ÷ bottles per pack
+          </p>
         </div>
         <div class="form-field">
-          <label>Stock</label>
+          <label>{{ usesCasePack(form.unit) ? 'Stock (packs)' : 'Stock' }}</label>
           <input v-model.number="form.stock" type="number" min="0" step="1" />
         </div>
         <div class="form-field">
@@ -315,9 +447,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="product-grid">
+    <div class="product-grid table-wrap" style="overflow:auto;border:0;background:transparent;box-shadow:none">
       <article
-        v-for="p in rows"
+        v-for="p in pagedRows"
         :key="p.id"
         class="product-card"
         :class="{
@@ -343,11 +475,17 @@ onBeforeUnmount(() => {
         </div>
 
         <h3>{{ p.name }}</h3>
-        <p>{{ p.category }} · {{ p.unit }}</p>
+        <p>{{ unitLabel(p.unit) }}</p>
         <div class="rate">{{ inr(p.defaultRate) }}</div>
+        <p v-if="caseQtyOf(p)" class="product-pack-meta muted">
+          Pack of {{ caseQtyOf(p) }}
+          <template v-if="unitRateOf(p) != null">
+            · {{ inr(unitRateOf(p)) }}/bottle
+          </template>
+        </p>
 
         <div class="product-stock-row">
-          <span>Stock</span>
+          <span>{{ caseQtyOf(p) ? 'Stock (packs)' : 'Stock' }}</span>
           <div class="product-stock-stepper">
             <button type="button" aria-label="Decrease stock" @click="bumpDraft(p, -1)">−</button>
             <input
@@ -375,6 +513,18 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="!rows.length" class="muted" style="margin-top: 0.75rem">No products yet</p>
+
+    <TablePager
+      v-if="rows.length"
+      :label="pagerLabel"
+      :page="page"
+      :total-pages="totalPages"
+      :page-size="pageSize"
+      :page-size-options="pageSizeOptions"
+      @prev="prevPage"
+      @next="nextPage"
+      @change-size="onPageSizeChange"
+    />
 
     <Teleport to="body">
       <div
@@ -435,5 +585,11 @@ onBeforeUnmount(() => {
   border-color: rgba(124, 108, 240, 0.45);
   background: rgba(124, 108, 240, 0.12);
   color: var(--deep, #7c6cf0);
+}
+.product-pack-meta {
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.3;
 }
 </style>

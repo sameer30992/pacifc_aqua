@@ -2,9 +2,13 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
-import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
 
 const router = useRouter()
+const customersStore = useCustomersStore()
+const helpersStore = useHelpersStore()
 const summary = ref(null)
 const error = ref('')
 
@@ -12,8 +16,35 @@ function inr(n) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0)
 }
 
+function customerPerson(row) {
+  const c = customersStore.byId(row.customerId)
+  return {
+    name: c?.name || row.customerName || '',
+    photo: c?.avatarPath || row.customerAvatarPath || '',
+    phone: c?.phone || '',
+    address: c?.cityArea || '',
+    cardNo: c?.cardNo || '',
+    balance: c?.outstanding,
+  }
+}
+
+function helperPerson(row) {
+  const h = helpersStore.byId(row.helperId)
+  return {
+    name: h?.name || row.helperName || '',
+    photo: h?.avatarPath || row.helperAvatarPath || '',
+    phone: h?.phone || '',
+    email: h?.email || '',
+    role: h?.role || '',
+  }
+}
+
 onMounted(async () => {
   try {
+    await Promise.all([
+      customersStore.ensureLoaded(),
+      helpersStore.ensureLoaded(),
+    ])
     const { data } = await http.get('/dashboard/summary')
     summary.value = data
   } catch (e) {
@@ -68,13 +99,26 @@ onMounted(async () => {
               <td>{{ row.visitNo }}</td>
               <td>
                 <span class="person-cell">
-                  <PaAvatar :name="row.customerName" size="sm" />
+                  <PersonAvatar
+                    type="customer"
+                    v-bind="customerPerson(row)"
+                    :detail-to="{ name: 'billing', query: { customerId: row.customerId } }"
+                    detail-label="Open billing"
+                    size="sm"
+                  />
                   <span>{{ row.customerName }}</span>
                 </span>
               </td>
               <td>
                 <span class="person-cell">
-                  <PaAvatar :name="row.helperName" kind="user" size="sm" />
+                  <PersonAvatar
+                    type="employee"
+                    kind="user"
+                    v-bind="helperPerson(row)"
+                    :detail-to="row.helperId ? { name: 'employees' } : null"
+                    detail-label="Open employees"
+                    size="sm"
+                  />
                   <span>{{ row.helperName }}</span>
                 </span>
               </td>

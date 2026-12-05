@@ -8,6 +8,8 @@ const props = defineProps({
   size: { type: String, default: 'sm' },
   /** initials | user — user falls back to brand silhouette when no photo */
   kind: { type: String, default: 'initials' },
+  /** Native tooltip; pass '' to suppress (e.g. when a hover card is used) */
+  title: { type: String, default: undefined },
 })
 
 const photoUrl = computed(() => resolvePhotoUrl(props.photo))
@@ -24,7 +26,7 @@ const showUserFallback = computed(() => !photoUrl.value && props.kind === 'user'
       photoUrl || showUserFallback ? 'has-img' : `pa-tone-${tone}`,
       showUserFallback ? 'pa-user-fallback' : null,
     ]"
-    :title="name"
+    :title="title === undefined ? name : title"
   >
     <img v-if="photoUrl" :src="photoUrl" alt="" />
     <img v-else-if="showUserFallback" src="/assets/brand/user-avatar.svg" alt="" />

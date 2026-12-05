@@ -60,22 +60,15 @@ function confirmSheet() {
 
 provide('fieldUi', { t, showGlassToast, openSheet, closeSheet })
 
-async function goTab(tab) {
-  if (tab === 'new') {
-    if (trip.state !== 'loaded') {
-      openSheet(t('plantOutTitle'), t('needLoadAlert'), () => router.push({ name: 'helper-plant-out' }))
-      return
-    }
-    router.push({ name: 'helper-visit' })
-    return
-  }
+function goTab(tab) {
   const map = {
     home: 'helper-home',
     visits: 'helper-visits',
     orders: 'helper-orders',
     more: 'helper-more',
   }
-  router.push({ name: map[tab] })
+  const name = map[tab]
+  if (name) router.push({ name })
 }
 
 async function retrySync() {
@@ -184,8 +177,13 @@ watch(
             </span>
           </button>
           <button type="button" class="lang-btn" @click="toggleLang">{{ t('langBtn') }}</button>
-          <button type="button" class="phone-profile-btn" aria-label="Profile">
-            <PaAvatar :name="auth.user?.name" :src="auth.user?.avatarPath" size="sm" />
+          <button
+            type="button"
+            class="phone-profile-btn"
+            :aria-label="t('profileTitle')"
+            @click="router.push({ name: 'helper-profile', query: { from: route.name } })"
+          >
+            <PaAvatar :name="auth.user?.name" :photo="auth.user?.avatarPath" kind="user" size="sm" />
           </button>
         </div>
       </header>
@@ -214,41 +212,45 @@ watch(
         </div>
       </div>
 
-      <nav v-show="!hideNav" class="phone-nav phone-nav-glass phone-nav-5" aria-label="Field navigation">
+      <nav v-show="!hideNav" class="phone-nav phone-nav-glass phone-nav-4" aria-label="Field navigation">
         <button type="button" :class="{ active: activeTab === 'home' }" @click="goTab('home')">
-          <span class="nav-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span class="nav-ico-wrap" aria-hidden="true">
+            <span class="nav-ico">
+              <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            </span>
           </span>
           <span class="nav-label">{{ t('home') }}</span>
-          <span v-if="inbox.unreadCount || sync.pendingCount" class="nav-dot" />
-        </button>
-        <button type="button" :class="{ active: activeTab === 'new' }" @click="goTab('new')">
-          <span class="nav-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          </span>
-          <span class="nav-label">{{ t('visitNav') }}</span>
-          <span v-if="trip.state === 'none'" class="nav-dot" />
         </button>
         <button type="button" :class="{ active: activeTab === 'visits' }" @click="goTab('visits')">
-          <span class="nav-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M8 7h11M8 12h11M8 17h8M5 7h.01M5 12h.01M5 17h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="nav-ico-wrap" aria-hidden="true">
+            <span class="nav-ico">
+              <svg viewBox="0 0 24 24"><path d="M8 7h11M8 12h11M8 17h8M5 7h.01M5 12h.01M5 17h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </span>
           </span>
           <span class="nav-label">{{ t('myVisits') }}</span>
-          <span v-if="sync.pendingCount" class="nav-dot" />
         </button>
-        <button type="button" :class="{ active: activeTab === 'orders' }" @click="goTab('orders')">
-          <span class="nav-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M6 8h12l-1 11H7L6 8Zm3-3h6l1 3H8l1-3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <button
+          type="button"
+          :class="{ active: activeTab === 'orders' }"
+          :aria-label="inbox.unreadCount ? t('ordersNewCount', { n: inbox.unreadCount }) : t('orders')"
+          @click="goTab('orders')"
+        >
+          <span class="nav-ico-wrap" aria-hidden="true">
+            <span class="nav-ico">
+              <svg viewBox="0 0 24 24"><path d="M6 8h12l-1 11H7L6 8Zm3-3h6l1 3H8l1-3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            </span>
+            <span v-if="inbox.unreadCount" class="nav-dot" title="New orders" />
           </span>
           <span class="nav-label">{{ t('orders') }}</span>
-          <span v-if="inbox.unreadCount" class="nav-dot" />
         </button>
         <button type="button" :class="{ active: activeTab === 'more' }" @click="goTab('more')">
-          <span class="nav-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
+          <span class="nav-ico-wrap" aria-hidden="true">
+            <span class="nav-ico">
+              <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
+            </span>
+            <span v-if="sync.pendingCount" class="nav-dot is-sync" title="Pending sync" />
           </span>
           <span class="nav-label">{{ t('more') }}</span>
-          <span v-if="sync.pendingCount" class="nav-dot" />
         </button>
       </nav>
     </div>

@@ -2,9 +2,11 @@ package com.pacificaqua.domain;
 
 import com.pacificaqua.domain.enums.OrderPriority;
 import com.pacificaqua.domain.enums.OrderStatus;
+import com.pacificaqua.domain.enums.PaymentMode;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +22,8 @@ public class Order {
   @Column(name = "customer_id", nullable = false)
   private Long customerId;
 
-  @Column(name = "helper_id", nullable = false)
+  /** Null until admin assigns on the delivery day. */
+  @Column(name = "helper_id")
   private Long helperId;
 
   @Enumerated(EnumType.STRING)
@@ -33,6 +36,26 @@ public class Order {
 
   @Column(length = 500)
   private String notes;
+
+  /** Delivery location for this order (does not change customer home). */
+  @Column(name = "delivery_address", length = 500)
+  private String deliveryAddress;
+
+  @Column(name = "map_link", length = 1000)
+  private String mapLink;
+
+  /** Client-requested delivery date/time (Asia/Kolkata). */
+  @Column(name = "scheduled_at", nullable = false)
+  private Instant scheduledAt;
+
+  /** Advance collected when the order was placed (also posted as a payment visit). */
+  @Column(name = "advance_paid", nullable = false, precision = 12, scale = 2)
+  private BigDecimal advancePaid = BigDecimal.ZERO;
+
+  @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "advance_payment_mode", length = 20)
+  private PaymentMode advancePaymentMode;
 
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -71,6 +94,18 @@ public class Order {
   public void setExpectedHours(Integer expectedHours) { this.expectedHours = expectedHours; }
   public String getNotes() { return notes; }
   public void setNotes(String notes) { this.notes = notes; }
+  public String getDeliveryAddress() { return deliveryAddress; }
+  public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
+  public String getMapLink() { return mapLink; }
+  public void setMapLink(String mapLink) { this.mapLink = mapLink; }
+  public Instant getScheduledAt() { return scheduledAt; }
+  public void setScheduledAt(Instant scheduledAt) { this.scheduledAt = scheduledAt; }
+  public BigDecimal getAdvancePaid() { return advancePaid; }
+  public void setAdvancePaid(BigDecimal advancePaid) { this.advancePaid = advancePaid; }
+  public PaymentMode getAdvancePaymentMode() { return advancePaymentMode; }
+  public void setAdvancePaymentMode(PaymentMode advancePaymentMode) {
+    this.advancePaymentMode = advancePaymentMode;
+  }
   public OrderStatus getStatus() { return status; }
   public void setStatus(OrderStatus status) { this.status = status; }
   public Long getCreatedBy() { return createdBy; }

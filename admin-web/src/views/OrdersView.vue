@@ -1,25 +1,55 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import http from '@/api/http'
-import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
+import CustomerCardChip from '@/components/CustomerCardChip.vue'
 import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
 import HelperSuggestField from '@/components/HelperSuggestField.vue'
 import IosDateRangeField from '@/components/IosDateRangeField.vue'
+import IosDateTimeField from '@/components/IosDateTimeField.vue'
 import IosSelectField from '@/components/IosSelectField.vue'
+import TablePager from '@/components/TablePager.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
+const helpersStore = useHelpersStore()
 const allRows = ref([])
 const loadingOrders = ref(true)
-const helpers = ref([])
 const products = ref([])
+const helpers = computed(() => helpersStore.list)
+
+function customerPerson(o) {
+  const c = customersStore.byId(o.customerId)
+  return {
+    name: c?.name || o.customerName || '',
+    photo: c?.avatarPath || o.customerAvatarPath || '',
+    phone: c?.phone || o.customerPhone || '',
+    address: c?.cityArea || o.customerArea || '',
+    cardNo: c?.cardNo || o.customerCardNo || '',
+    balance: c?.outstanding ?? o.customerDue,
+  }
+}
+
+function helperPerson(o) {
+  const h = helpersStore.byId(o.helperId)
+  return {
+    name: h?.name || o.helperName || '',
+    photo: h?.avatarPath || o.helperAvatarPath || '',
+    phone: h?.phone || '',
+    email: h?.email || '',
+    role: h?.role || '',
+  }
+}
 const error = ref('')
-const fieldErrors = reactive({ customer: '', helper: '', products: '' })
+const fieldErrors = reactive({ customer: '', helper: '', products: '', scheduledAt: '' })
 const showForm = ref(false)
 const editingOrderId = ref(null)
+/** When true, helper is required (Assign flow). */
+const assignMode = ref(false)
 const openMenuId = ref(null)
 const menuPos = ref({ top: 0, left: 0 })
 const showDeliver = ref(false)
@@ -30,15 +60,19 @@ const deliverForm = reactive({
   amountPaid: 0,
   paymentMode: 'CASH',
   remarks: '',
+  visitAt: '',
 })
 const filters = reactive({
-  status: 'PENDING',
+  status: 'TODAY_UNASSIGNED',
   dateFrom: '',
   dateTo: '',
   customer: '',
   helperId: '',
   productId: '',
 })
+const page = ref(0)
+const pageSize = ref(25)
+const pageSizeOptions = [10, 25, 50, 100]
 
 const customerQ = ref('')
 const selectedCustomer = ref(null)
@@ -51,21 +85,30 @@ const pickSelected = ref(new Set())
 let lineUid = 0
 
 const form = reactive({
-  priority: 'NORMAL',
-  expectedHours: 2,
+  scheduledAt: '',
+  deliveryAddress: '',
+  mapLink: '',
   notes: '',
+  advancePaid: '',
+  advancePaymentMode: 'CASH',
 })
 
-const etaOptions = [
-  { value: 1, label: '1 hour' },
-  { value: 2, label: '2 hours' },
-  { value: 3, label: '3 hours' },
-  { value: 4, label: '4 hours' },
-  { value: 6, label: '6 hours' },
-  { value: 8, label: '8 hours' },
-  { value: 12, label: '12 hours' },
-  { value: 24, label: '24 hours' },
+const payModeOptions = [
+  { value: 'CASH', label: 'Cash', ico: '₹' },
+  { value: 'UPI', label: 'UPI', ico: '⌁' },
+  { value: 'BANK', label: 'Bank', ico: '⌂' },
 ]
+
+const addressSuggestions = ref([])
+const addressSuggestOpen = ref(false)
+let addressSuggestTimer = null
+
+/** Calendar floor for order schedule (local start of today). */
+const orderScheduleMinDate = computed(() => {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d
+})
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -92,12 +135,20 @@ const addProductLabel = computed(() =>
   orderLines.value.length ? '＋ Add another product' : '＋ Add product',
 )
 
-const formTitle = computed(() => (editingOrderId.value ? 'Edit order' : 'New order'))
-const formSaveLabel = computed(() => (editingOrderId.value ? 'Save changes' : 'Send to helper'))
+const formTitle = computed(() => {
+  if (assignMode.value) return 'Assign order'
+  if (editingOrderId.value) return 'Edit order'
+  return 'New order'
+})
+const formSaveLabel = computed(() => {
+  if (assignMode.value) return 'Assign to helper'
+  if (editingOrderId.value) return 'Save changes'
+  return 'Save order'
+})
 
 const statusOptions = [
+  { value: 'TODAY_UNASSIGNED', label: 'Needs assign today' },
   { value: 'PENDING', label: 'Pending' },
-  { value: 'DELAYED', label: 'Delayed' },
   { value: '', label: 'All orders' },
   { value: 'DELIVERED', label: 'Delivered' },
   { value: 'CANCELLED', label: 'Cancelled' },
@@ -119,8 +170,10 @@ const deliverCustomer = computed(() => {
   const c = customersStore.byId(o.customerId)
   return {
     name: c?.name || o.customerName,
-    avatarPath: c?.avatarPath,
-    due: o.customerDue,
+    avatarPath: c?.avatarPath || o.customerAvatarPath,
+    phone: c?.phone || o.customerPhone,
+    cardNo: c?.cardNo || o.customerCardNo,
+    due: c?.outstanding ?? o.customerDue,
     area: o.customerArea || c?.cityArea,
   }
 })
@@ -128,65 +181,52 @@ const deliverCustomer = computed(() => {
 const deliverHelper = computed(() => {
   const o = deliverOrder.value
   if (!o) return null
-  const h = helpers.value.find((x) => x.id === o.helperId)
+  const h = helpersStore.byId(o.helperId)
   return {
     name: h?.name || o.helperName,
-    avatarPath: h?.avatarPath,
+    avatarPath: h?.avatarPath || o.helperAvatarPath,
+    phone: h?.phone || '',
+    email: h?.email || '',
+    role: h?.role || '',
   }
+})
+
+const formCustomer = computed(() => {
+  const c = selectedCustomer.value
+  if (!c?.id) return c
+  const live = customersStore.byId(c.id)
+  return live ? { ...c, ...live } : c
 })
 
 const deliverMetaLine = computed(() => {
   const o = deliverOrder.value
   if (!o) return ''
   const when = formatWhen(o)
-  return `Ordered · ${when.day} ${when.time}`
+  return `Scheduled · ${when.day} ${when.time}`
 })
-
-function orderDueAt(o) {
-  const created = new Date(o.createdAt)
-  const hrs = Math.max(1, Number(o.expectedHours) || 2)
-  return new Date(created.getTime() + hrs * 3600000)
-}
-
-function isOrderDelayed(o) {
-  if (o.status !== 'PENDING') return false
-  return Date.now() > orderDueAt(o).getTime()
-}
 
 function formatClock(d) {
   return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase()
 }
 
 function formatWhen(o) {
-  const d = new Date(o.createdAt)
-  const day = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  const d = new Date(o.scheduledAt || o.createdAt)
+  const day = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
   const time = formatClock(d)
   return { day, time }
 }
 
-function formatDelayOverdue(ms) {
-  const mins = Math.max(1, Math.round(ms / 60000))
-  if (mins < 60) return `${mins}m late`
-  const hrs = Math.floor(mins / 60)
-  const rem = mins % 60
-  return rem ? `${hrs}h ${rem}m late` : `${hrs}h late`
-}
-
-function etaParts(o) {
-  const hrs = Math.max(1, Number(o.expectedHours) || 2)
-  const due = orderDueAt(o)
-  const hrsLabel = hrs === 1 ? '1 hr' : `${hrs} hrs`
-  if (o.status === 'PENDING' && isOrderDelayed(o)) {
-    return { main: hrsLabel, sub: formatDelayOverdue(Date.now() - due.getTime()), delayed: true }
-  }
-  return { main: hrsLabel, sub: `by ${formatClock(due)}`, delayed: false }
+function shortAddress(o) {
+  const a = (o.deliveryAddress || '').trim()
+  if (!a) return '—'
+  return a.length > 42 ? `${a.slice(0, 40)}…` : a
 }
 
 function statusLabel(o) {
   if (o.status === 'DELIVERED') return { text: 'Delivered', cls: 'badge-paid' }
   if (o.status === 'CANCELLED') return { text: 'Cancelled', cls: 'badge-partial' }
-  if (o.status === 'DELAYED' || isOrderDelayed(o)) return { text: 'Delayed', cls: 'badge-delayed' }
-  return { text: 'Pending', cls: 'badge-pending' }
+  if (o.status === 'PENDING' && !o.helperId) return { text: 'Unassigned', cls: 'badge-pending' }
+  return { text: 'Assigned', cls: 'badge-normal' }
 }
 
 function lineIcon(line) {
@@ -195,11 +235,11 @@ function lineIcon(line) {
   return productIcon(p)
 }
 
-const filteredRows = computed(() => {
+const filteredAll = computed(() => {
   const custQ = filters.customer.trim().toLowerCase()
   return allRows.value.filter((o) => {
-    if (filters.status === 'DELAYED') {
-      if (!isOrderDelayed(o)) return false
+    if (filters.status === 'TODAY_UNASSIGNED') {
+      // server already filters; keep client soft filter
     } else if (filters.status && o.status !== filters.status) {
       return false
     }
@@ -209,38 +249,77 @@ const filteredRows = computed(() => {
       if (!o.lines?.some((l) => l.productId === pid)) return false
     }
     if (custQ) {
-      const hay = `${o.customerName || ''} ${o.customerPhone || ''}`.toLowerCase()
+      const hay = `${o.customerName || ''} ${o.customerPhone || ''} ${o.deliveryAddress || ''}`.toLowerCase()
       if (!hay.includes(custQ)) return false
     }
     return true
   })
 })
 
-const ordersHint = computed(() => {
-  if (loadingOrders.value) return 'Loading orders…'
-  const n = filteredRows.value.length
-  const map = {
-    PENDING: 'pending orders',
-    DELAYED: 'delayed orders',
-    DELIVERED: 'delivered orders',
-    CANCELLED: 'cancelled orders',
-    '': 'all orders',
-  }
-  const label = map[filters.status] || 'orders'
-  return n ? `Showing ${n} ${label}` : `No ${label} match filters`
+const totalFiltered = computed(() => filteredAll.value.length)
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(totalFiltered.value / pageSize.value) || 1),
+)
+
+const filteredRows = computed(() => {
+  const start = page.value * pageSize.value
+  return filteredAll.value.slice(start, start + pageSize.value)
 })
+
+const pagerLabel = computed(() => {
+  if (loadingOrders.value) return 'Loading orders…'
+  if (!totalFiltered.value) return 'No orders match filters'
+  const start = page.value * pageSize.value + 1
+  const end = Math.min((page.value + 1) * pageSize.value, totalFiltered.value)
+  return `Showing ${start}–${end} of ${totalFiltered.value}`
+})
+
+watch(
+  () => [
+    filters.status,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.customer,
+    filters.helperId,
+    filters.productId,
+    pageSize.value,
+  ],
+  () => {
+    page.value = 0
+  },
+)
+
+function prevPage() {
+  if (page.value <= 0) return
+  page.value -= 1
+}
+
+function nextPage() {
+  if (page.value + 1 >= totalPages.value) return
+  page.value += 1
+}
+
+function onPageSizeChange(n) {
+  pageSize.value = Number(n) || pageSize.value
+  page.value = 0
+}
 
 async function load() {
   openMenuId.value = null
+  page.value = 0
   loadingOrders.value = true
   const params = {}
-  if (filters.status === 'DELAYED') {
+  if (filters.status === 'TODAY_UNASSIGNED') {
+    params.dueToday = true
+    params.unassigned = true
     params.status = 'PENDING'
   } else if (filters.status) {
     params.status = filters.status
   }
-  if (filters.dateFrom) params.from = filters.dateFrom
-  if (filters.dateTo) params.to = filters.dateTo
+  if (filters.status !== 'TODAY_UNASSIGNED') {
+    if (filters.dateFrom) params.from = filters.dateFrom
+    if (filters.dateTo) params.to = filters.dateTo
+  }
   if (filters.helperId) params.helperId = filters.helperId
   try {
     const { data } = await http.get('/orders', { params })
@@ -286,11 +365,10 @@ function closeMenus() {
 }
 
 async function loadCatalog() {
-  const [h, p] = await Promise.all([
-    http.get('/employees/helpers'),
+  const [, p] = await Promise.all([
+    helpersStore.ensureLoaded({ force: true }),
     http.get('/products', { params: { activeOnly: true } }),
   ])
-  helpers.value = h.data || []
   products.value = p.data || []
 }
 
@@ -321,7 +399,7 @@ function onHelperIdChange(id) {
     return
   }
   selectedHelper.value =
-    helpers.value.find((x) => String(x.id) === String(id)) || selectedHelper.value
+    helpersStore.byId(id) || selectedHelper.value
 }
 
 function clearHelper() {
@@ -370,34 +448,28 @@ function confirmPick() {
 }
 
 function resetOrderForm() {
-  form.priority = 'NORMAL'
-  form.expectedHours = 2
+  form.scheduledAt = new Date().toISOString()
+  form.deliveryAddress = ''
+  form.mapLink = ''
   form.notes = ''
+  form.advancePaid = ''
+  form.advancePaymentMode = 'CASH'
   orderLines.value = []
   showPicker.value = false
   pickSelected.value = new Set()
   selectedCustomer.value = null
   selectedHelper.value = null
   customerQ.value = ''
+  addressSuggestions.value = []
+  addressSuggestOpen.value = false
   error.value = ''
   fieldErrors.customer = ''
   fieldErrors.helper = ''
   fieldErrors.products = ''
+  fieldErrors.scheduledAt = ''
 }
 
-function openCreate() {
-  closeMenus()
-  editingOrderId.value = null
-  resetOrderForm()
-  showForm.value = true
-}
-
-function openEdit(o) {
-  closeMenus()
-  if (o.status !== 'PENDING') return
-  editingOrderId.value = o.id
-  resetOrderForm()
-
+function fillOrderForm(o) {
   const cust = customersStore.byId(o.customerId)
   selectedCustomer.value = cust || {
     id: o.customerId,
@@ -412,27 +484,98 @@ function openEdit(o) {
   })
   customerQ.value = ''
 
-  const helper = helpers.value.find((h) => h.id === o.helperId)
-  selectedHelper.value = helper || {
-    id: o.helperId,
-    name: o.helperName,
+  if (o.helperId) {
+    const helper = helpersStore.byId(o.helperId)
+    selectedHelper.value = helper || {
+      id: o.helperId,
+      name: o.helperName,
+      avatarPath: o.helperAvatarPath,
+    }
+  } else {
+    selectedHelper.value = null
   }
 
-  form.priority = o.priority || 'NORMAL'
-  form.expectedHours = o.expectedHours || 2
+  form.scheduledAt = o.scheduledAt || new Date().toISOString()
+  form.deliveryAddress = o.deliveryAddress || ''
+  form.mapLink = o.mapLink || ''
   form.notes = o.notes || ''
+  form.advancePaid = Number(o.advancePaid) > 0 ? String(o.advancePaid) : ''
+  form.advancePaymentMode = o.advancePaymentMode || 'CASH'
   orderLines.value = (o.lines || []).map((l) => ({
     uid: `ol${++lineUid}`,
     productId: l.productId,
     qty: l.qty,
   }))
+}
+
+function openCreate() {
+  closeMenus()
+  editingOrderId.value = null
+  assignMode.value = false
+  resetOrderForm()
+  showForm.value = true
+}
+
+function openEdit(o) {
+  closeMenus()
+  if (o.status !== 'PENDING') return
+  editingOrderId.value = o.id
+  assignMode.value = false
+  resetOrderForm()
+  fillOrderForm(o)
+  showForm.value = true
+}
+
+function openAssign(o) {
+  closeMenus()
+  if (o.status !== 'PENDING') return
+  editingOrderId.value = o.id
+  assignMode.value = true
+  resetOrderForm()
+  fillOrderForm(o)
   showForm.value = true
 }
 
 function closeForm() {
   showForm.value = false
   editingOrderId.value = null
+  assignMode.value = false
   showPicker.value = false
+  addressSuggestOpen.value = false
+}
+
+async function fetchAddressSuggestions() {
+  const q = (form.deliveryAddress || '').trim()
+  if (q.length < 2) {
+    addressSuggestions.value = []
+    addressSuggestOpen.value = false
+    return
+  }
+  try {
+    const { data } = await http.get('/orders/address-suggestions', {
+      params: {
+        q,
+        customerId: selectedCustomer.value?.id || undefined,
+      },
+    })
+    addressSuggestions.value = Array.isArray(data) ? data : []
+    addressSuggestOpen.value = addressSuggestions.value.length > 0
+  } catch {
+    addressSuggestions.value = []
+    addressSuggestOpen.value = false
+  }
+}
+
+function onAddressInput() {
+  clearTimeout(addressSuggestTimer)
+  addressSuggestTimer = setTimeout(fetchAddressSuggestions, 220)
+}
+
+function pickAddressSuggestion(s) {
+  form.deliveryAddress = s.address || ''
+  if (s.mapLink) form.mapLink = s.mapLink
+  addressSuggestOpen.value = false
+  addressSuggestions.value = []
 }
 
 async function save() {
@@ -440,14 +583,27 @@ async function save() {
   fieldErrors.customer = ''
   fieldErrors.helper = ''
   fieldErrors.products = ''
+  fieldErrors.scheduledAt = ''
 
   let ok = true
   if (!selectedCustomer.value?.id) {
     fieldErrors.customer = 'Select a customer'
     ok = false
   }
-  if (!selectedHelper.value?.id) {
-    fieldErrors.helper = 'Choose a helper'
+  if (!form.scheduledAt) {
+    fieldErrors.scheduledAt = 'Pick order date & time'
+    ok = false
+  } else {
+    const scheduled = new Date(form.scheduledAt)
+    const startToday = new Date()
+    startToday.setHours(0, 0, 0, 0)
+    if (Number.isNaN(scheduled.getTime()) || scheduled < startToday) {
+      fieldErrors.scheduledAt = 'Order date cannot be in the past · pick today or a future date'
+      ok = false
+    }
+  }
+  if (assignMode.value && !selectedHelper.value?.id) {
+    fieldErrors.helper = 'Choose a helper to assign'
     ok = false
   }
   const lines = orderLines.value
@@ -462,12 +618,21 @@ async function save() {
     return
   }
 
+  const advancePaid = Math.max(0, Number(form.advancePaid) || 0)
+  if (advancePaid > 0 && !form.advancePaymentMode) {
+    error.value = 'Choose a payment mode for advance'
+    return
+  }
+
   const payload = {
     customerId: selectedCustomer.value.id,
-    helperId: selectedHelper.value.id,
-    priority: form.priority,
-    expectedHours: form.expectedHours,
-    notes: form.notes,
+    helperId: selectedHelper.value?.id || null,
+    scheduledAt: form.scheduledAt,
+    deliveryAddress: form.deliveryAddress || null,
+    mapLink: form.mapLink || null,
+    notes: form.notes || null,
+    advancePaid,
+    advancePaymentMode: advancePaid > 0 ? form.advancePaymentMode : null,
     lines,
   }
 
@@ -541,6 +706,7 @@ function openDeliver(o) {
   deliverError.value = ''
   deliverForm.paymentMode = 'CASH'
   deliverForm.remarks = ''
+  deliverForm.visitAt = new Date().toISOString()
   deliverLines.value = (o.lines || []).map((l) => ({
     uid: `dv${++lineUid}`,
     productId: l.productId,
@@ -581,6 +747,7 @@ async function saveDeliver() {
       amountPaid: Number(deliverForm.amountPaid) || 0,
       paymentMode: deliverForm.paymentMode,
       remarks: deliverForm.remarks || null,
+      visitAt: deliverForm.visitAt || new Date().toISOString(),
     })
     closeDeliver()
     customersStore.refreshIfStale({ force: true }).catch(() => {})
@@ -611,7 +778,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="screen active orders-page">
+  <div class="screen active orders-page has-table-pager">
     <AppConfirmDialog
       :open="confirmState.open"
       :title="confirmState.title"
@@ -626,7 +793,7 @@ onUnmounted(() => {
     <div class="ledger-head orders-head">
       <div>
         <h2>Orders</h2>
-        <p class="muted">Pending first · notify helper on mobile</p>
+        <p class="muted">Schedule ahead · assign helper on delivery day</p>
       </div>
       <button type="button" class="btn btn-primary" @click="openCreate">＋ New order</button>
     </div>
@@ -673,18 +840,15 @@ onUnmounted(() => {
         placeholder="All products"
       />
     </div>
-    <p class="muted orders-hint">{{ ordersHint }}</p>
-
     <div class="table-wrap">
       <table class="data-table orders-table">
         <thead>
           <tr>
-            <th>When</th>
+            <th>Scheduled</th>
             <th>Customer</th>
             <th>Products</th>
+            <th>Delivery address</th>
             <th>Helper</th>
-            <th>ETA</th>
-            <th>Priority</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -714,8 +878,8 @@ onUnmounted(() => {
                   <span class="skel-line skel-line-sm" />
                 </span>
               </td>
-              <td><span class="skel-line skel-line-sm" /><span class="skel-line skel-line-xs" /></td>
-              <td><span class="skel-pill" /></td>
+              <td><span class="skel-line skel-line-sm" /></td>
+              <td><span class="skel-line skel-line-sm" /></td>
               <td><span class="skel-pill" /></td>
               <td><span class="skel-dot" /></td>
             </tr>
@@ -725,10 +889,7 @@ onUnmounted(() => {
             v-for="o in filteredRows"
             :key="o.id"
             class="tap-row"
-            :class="{
-              'is-urgent': o.priority === 'URGENT',
-              'is-delayed': isOrderDelayed(o),
-            }"
+            :class="{ 'is-unassigned': o.status === 'PENDING' && !o.helperId }"
           >
             <td>
               <span class="cell-stack">
@@ -737,17 +898,19 @@ onUnmounted(() => {
               </span>
             </td>
             <td>
-              <span
-                class="person-cell person-cell-stack"
-                :class="{
-                  'is-solo-name': !o.customerPhone && !o.customerArea && !o.notes,
-                }"
-              >
-                <PaAvatar :name="o.customerName" size="sm" />
+              <span class="person-cell">
+                <PersonAvatar
+                  type="customer"
+                  v-bind="customerPerson(o)"
+                  :detail-to="{ name: 'billing', query: { customerId: o.customerId } }"
+                  detail-label="Open billing"
+                  size="sm"
+                />
                 <span class="cell-stack">
-                  <strong>{{ o.customerName }}</strong>
-                  <small v-if="o.customerPhone">{{ o.customerPhone }}</small>
-                  <small v-else-if="o.customerArea" class="muted">{{ o.customerArea }}</small>
+                  <span class="person-cell-name-row">
+                    <strong>{{ o.customerName }}</strong>
+                    <CustomerCardChip :card-no="o.customerCardNo" />
+                  </span>
                   <small v-if="o.notes" class="muted">{{ o.notes }}</small>
                 </span>
               </span>
@@ -769,24 +932,33 @@ onUnmounted(() => {
               </span>
             </td>
             <td>
-              <span class="person-cell">
-                <PaAvatar :name="o.helperName" kind="user" size="sm" />
+              <span class="cell-stack">
+                <strong>{{ shortAddress(o) }}</strong>
+                <a
+                  v-if="o.mapLink"
+                  class="order-map-link"
+                  :href="o.mapLink"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  @click.stop
+                >
+                  Open map
+                </a>
+              </span>
+            </td>
+            <td>
+              <span v-if="o.helperId" class="person-cell">
+                <PersonAvatar
+                  type="employee"
+                  kind="user"
+                  v-bind="helperPerson(o)"
+                  :detail-to="{ name: 'employees' }"
+                  detail-label="Open employees"
+                  size="sm"
+                />
                 <span>{{ o.helperName }}</span>
               </span>
-            </td>
-            <td>
-              <span class="cell-stack">
-                <strong :class="{ 'eta-delayed-text': etaParts(o).delayed }">{{ etaParts(o).main }}</strong>
-                <small :class="{ 'eta-delayed-text': etaParts(o).delayed }">{{ etaParts(o).sub }}</small>
-              </span>
-            </td>
-            <td>
-              <span
-                class="badge"
-                :class="o.priority === 'URGENT' ? 'badge-urgent' : 'badge-normal'"
-              >
-                {{ o.priority === 'URGENT' ? 'Urgent' : 'Normal' }}
-              </span>
+              <span v-else class="muted">Unassigned</span>
             </td>
             <td>
               <span class="badge" :class="statusLabel(o).cls">{{ statusLabel(o).text }}</span>
@@ -806,12 +978,24 @@ onUnmounted(() => {
             </td>
           </tr>
           <tr v-if="!filteredRows.length">
-            <td colspan="8" class="muted" style="text-align:center;padding:1.2rem">No orders match</td>
+            <td colspan="7" class="muted" style="text-align:center;padding:1.2rem">No orders match</td>
           </tr>
           </template>
         </tbody>
       </table>
     </div>
+
+    <TablePager
+      :label="pagerLabel"
+      :page="page"
+      :total-pages="totalPages"
+      :page-size="pageSize"
+      :page-size-options="pageSizeOptions"
+      :disabled="loadingOrders"
+      @prev="prevPage"
+      @next="nextPage"
+      @change-size="onPageSizeChange"
+    />
 
     <Teleport to="body">
       <div v-if="showForm" class="bill-modal new-order-modal">
@@ -849,38 +1033,52 @@ onUnmounted(() => {
           <p v-if="fieldErrors.customer" class="field-error">{{ fieldErrors.customer }}</p>
 
           <div
-            v-if="selectedCustomer"
+            v-if="formCustomer"
             class="cust-profile order-cust-profile"
           >
-            <PaAvatar :name="selectedCustomer.name" :photo="selectedCustomer.avatarPath" size="lg" />
+            <PersonAvatar
+              type="customer"
+              :name="formCustomer.name"
+              :photo="formCustomer.avatarPath"
+              :phone="formCustomer.phone"
+              :address="formCustomer.cityArea"
+              :card-no="formCustomer.cardNo"
+              :balance="formCustomer.outstanding"
+              :detail-to="{ name: 'billing', query: { customerId: formCustomer.id } }"
+              detail-label="Open billing"
+              size="lg"
+            />
             <div class="cust-profile-main">
               <div class="cust-profile-top">
-                <strong>{{ selectedCustomer.name }}</strong>
-                <span class="cust-chip">Card · {{ selectedCustomer.cardNo || '—' }}</span>
+                <strong>{{ formCustomer.name }}</strong>
+                <span class="cust-chip">Card · {{ formCustomer.cardNo || '—' }}</span>
                 <button type="button" class="btn btn-ghost btn-sm" @click="clearCustomer">Change</button>
               </div>
               <div class="cust-profile-lines">
                 <a
-                  v-if="selectedCustomer.phone"
+                  v-if="formCustomer.phone"
                   class="cust-line cust-phone"
-                  :href="`tel:${selectedCustomer.phone}`"
+                  :href="`tel:${formCustomer.phone}`"
                 >
                   <span class="cust-ico" aria-hidden="true">☎</span>
-                  <span>{{ selectedCustomer.phone }}</span>
+                  <span>{{ formCustomer.phone }}</span>
                 </a>
                 <span v-else class="cust-line muted">
                   <span class="cust-ico" aria-hidden="true">☎</span>
                   <span>No contact</span>
                 </span>
-                <span class="cust-line" :class="{ muted: !selectedCustomer.cityArea }">
+                <span class="cust-line" :class="{ muted: !formCustomer.cityArea }">
                   <span class="cust-ico" aria-hidden="true">⌂</span>
-                  <span>{{ selectedCustomer.cityArea || 'No address' }}</span>
+                  <span>Home · {{ formCustomer.cityArea || 'No home area' }}</span>
                 </span>
               </div>
             </div>
-            <div class="cust-profile-due">
-              <span>Due</span>
-              <strong>{{ inr(selectedCustomer.outstanding) }}</strong>
+            <div
+              class="cust-profile-due"
+              :class="{ 'is-credit': Number(formCustomer.outstanding) < 0 }"
+            >
+              <span>{{ Number(formCustomer.outstanding) < 0 ? 'Advance' : 'Due' }}</span>
+              <strong>{{ inr(formCustomer.outstanding) }}</strong>
             </div>
           </div>
           <p v-else class="muted order-cust-hint">Search and select a customer</p>
@@ -1004,21 +1202,64 @@ onUnmounted(() => {
         </div>
       </div>
 
-            <!-- Priority · Helper · ETA · Notes -->
             <div class="form-grid two order-form-grid">
-              <div class="form-field">
-                <label>Priority</label>
-                <select v-model="form.priority">
-                  <option value="NORMAL">Normal</option>
-                  <option value="URGENT">Urgent</option>
-                </select>
+              <div
+                class="form-field span-2"
+                :class="{ 'has-error': !!fieldErrors.scheduledAt }"
+              >
+                <label>Order date &amp; time *</label>
+                <IosDateTimeField
+                  v-model="form.scheduledAt"
+                  :min-date="orderScheduleMinDate"
+                  aria-label="Order date and time"
+                  placeholder="Select date & time"
+                />
+                <p v-if="fieldErrors.scheduledAt" class="field-error">{{ fieldErrors.scheduledAt }}</p>
+                <p v-else class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+                  Today or a future date only
+                </p>
               </div>
 
-              <div class="form-field">
-                <label>Expected delivery</label>
-                <select v-model.number="form.expectedHours">
-                  <option v-for="o in etaOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-                </select>
+              <div class="form-field span-2 order-address-field">
+                <label>Delivery address</label>
+                <input
+                  v-model="form.deliveryAddress"
+                  type="text"
+                  placeholder="Street / landmark for this order…"
+                  autocomplete="off"
+                  @input="onAddressInput"
+                  @focus="onAddressInput"
+                  @blur="setTimeout(() => { addressSuggestOpen = false }, 180)"
+                />
+                <div
+                  v-if="addressSuggestOpen && addressSuggestions.length"
+                  class="order-address-suggest"
+                  role="listbox"
+                >
+                  <button
+                    v-for="(s, i) in addressSuggestions"
+                    :key="`${s.address}-${i}`"
+                    type="button"
+                    class="order-address-suggest-item"
+                    role="option"
+                    @mousedown.prevent="pickAddressSuggestion(s)"
+                  >
+                    <strong>{{ s.address }}</strong>
+                    <small v-if="s.mapLink" class="muted">Map saved</small>
+                  </button>
+                </div>
+                <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+                  Does not change the customer’s home area
+                </p>
+              </div>
+
+              <div class="form-field span-2">
+                <label>Google Maps link</label>
+                <input
+                  v-model="form.mapLink"
+                  type="url"
+                  placeholder="Paste maps.google.com / maps.app.goo.gl link…"
+                />
               </div>
 
               <div
@@ -1029,8 +1270,8 @@ onUnmounted(() => {
                   :model-value="selectedHelper?.id ?? ''"
                   :helpers="helpers"
                   :include-all="false"
-                  label="Helper *"
-                  placeholder="Search helper…"
+                  :label="assignMode ? 'Helper *' : 'Helper (optional)'"
+                  placeholder="Assign later or search helper…"
                   aria-label="Helper"
                   wrap-class="order-form-helper-wrap"
                   @update:model-value="onHelperIdChange"
@@ -1038,6 +1279,37 @@ onUnmounted(() => {
                   @clear="clearHelper"
                 />
                 <p v-if="fieldErrors.helper" class="field-error">{{ fieldErrors.helper }}</p>
+                <p v-else-if="!assignMode" class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+                  Leave empty to assign on the delivery day
+                </p>
+              </div>
+
+              <div class="form-field">
+                <label>Advance paid</label>
+                <div class="order-advance-input">
+                  <span aria-hidden="true">₹</span>
+                  <input
+                    v-model="form.advancePaid"
+                    type="number"
+                    min="0"
+                    inputmode="numeric"
+                    placeholder="0"
+                  />
+                </div>
+                <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+                  Optional · posts to ledger · can increase later, not reduce
+                </p>
+              </div>
+
+              <div class="form-field">
+                <label>Advance mode</label>
+                <IosSelectField
+                  v-model="form.advancePaymentMode"
+                  class="order-advance-mode"
+                  :options="payModeOptions"
+                  aria-label="Advance payment mode"
+                  placeholder="Mode"
+                />
               </div>
 
               <div class="form-field span-2">
@@ -1045,7 +1317,7 @@ onUnmounted(() => {
                 <input
                   v-model="form.notes"
                   type="text"
-                  placeholder="Optional · deliver today, gate code…"
+                  placeholder="Optional · gate code, call before…"
                 />
               </div>
             </div>
@@ -1067,6 +1339,15 @@ onUnmounted(() => {
         :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }"
         @click.stop
       >
+        <button
+          v-if="!openMenuOrder.helperId"
+          type="button"
+          role="menuitem"
+          @click="openAssign(openMenuOrder)"
+        >
+          <span class="omi omi-edit" aria-hidden="true" />
+          Assign helper
+        </button>
         <button type="button" role="menuitem" @click="openEdit(openMenuOrder)">
           <span class="omi omi-edit" aria-hidden="true" />
           Edit order
@@ -1075,7 +1356,12 @@ onUnmounted(() => {
           <span class="omi omi-cancel" aria-hidden="true" />
           Cancel order
         </button>
-        <button type="button" role="menuitem" @click="openDeliver(openMenuOrder)">
+        <button
+          v-if="openMenuOrder.helperId"
+          type="button"
+          role="menuitem"
+          @click="openDeliver(openMenuOrder)"
+        >
           <span class="omi omi-delivered" aria-hidden="true" />
           Mark delivered
         </button>
@@ -1098,6 +1384,7 @@ onUnmounted(() => {
       v-model:amount-paid="deliverForm.amountPaid"
       v-model:payment-mode="deliverForm.paymentMode"
       v-model:remarks="deliverForm.remarks"
+      v-model:visit-at="deliverForm.visitAt"
       @close="closeDeliver"
       @submit="saveDeliver"
     />

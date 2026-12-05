@@ -3,10 +3,12 @@ import { computed, reactive, ref } from 'vue'
 import http from '@/api/http'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useHelpersStore } from '@/stores/helpers'
 import { ROLE_LABELS } from '@/utils/rbac'
 import { apiErrorMessage } from '@/utils/apiError'
 
 const auth = useAuthStore()
+const helpersStore = useHelpersStore()
 const error = ref('')
 const ok = ref('')
 const saving = ref(false)
@@ -15,6 +17,7 @@ const photoDirty = ref(false)
 const photoFile = ref(null)
 
 const form = reactive({
+  name: auth.user?.name || '',
   phone: auth.user?.phone || '',
   currentPassword: '',
   newPassword: '',
@@ -49,10 +52,16 @@ function clearPhoto() {
 async function save() {
   error.value = ''
   ok.value = ''
+  const nameTrim = form.name.trim()
+  const nameChanged = nameTrim !== (auth.user?.name || '')
   const phoneChanged = form.phone.trim() !== (auth.user?.phone || '')
   const passChanged = !!form.newPassword
-  if (!phoneChanged && !passChanged && !photoDirty.value) {
-    error.value = 'Change photo, phone, or password'
+  if (!nameChanged && !phoneChanged && !passChanged && !photoDirty.value) {
+    error.value = 'Change name, photo, phone, or password'
+    return
+  }
+  if (nameChanged && nameTrim.length < 2) {
+    error.value = 'Name must be at least 2 characters'
     return
   }
   if (phoneChanged && !/^\d{10}$/.test(form.phone.trim())) {
@@ -74,6 +83,7 @@ async function save() {
   saving.value = true
   try {
     const payload = {
+      name: nameChanged ? nameTrim : undefined,
       currentPassword: form.currentPassword || undefined,
       phone: phoneChanged ? form.phone.trim() : undefined,
       newPassword: passChanged ? form.newPassword : undefined,
@@ -81,9 +91,11 @@ async function save() {
     }
     const { data } = await http.put('/auth/profile', payload)
     auth.setUser(data)
+    helpersStore.upsert(data)
     form.currentPassword = ''
     form.newPassword = ''
     form.confirmPassword = ''
+    form.name = data.name || ''
     form.phone = data.phone || ''
     photoPreview.value = data.avatarPath || ''
     photoDirty.value = false
@@ -101,7 +113,7 @@ async function save() {
     <div class="ledger-head">
       <div>
         <h2>Profile</h2>
-        <p class="muted">Photo, mobile, or password</p>
+        <p class="muted">Name, photo, mobile, or password</p>
       </div>
     </div>
 
@@ -143,6 +155,16 @@ async function save() {
       </div>
 
       <div class="form-grid two">
+        <div class="form-field">
+          <label>Name</label>
+          <input
+            v-model="form.name"
+            type="text"
+            maxlength="120"
+            autocomplete="name"
+            placeholder="Your name"
+          />
+        </div>
         <div class="form-field">
           <label>Mobile</label>
           <input

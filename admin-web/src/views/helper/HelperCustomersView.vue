@@ -2,7 +2,8 @@
 import { inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
-import PaAvatar from '@/components/PaAvatar.vue'
+import CustomerCardChip from '@/components/CustomerCardChip.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 
 const router = useRouter()
 const { t } = inject('fieldUi')
@@ -51,10 +52,22 @@ onMounted(load)
     <input v-model="q" type="search" :placeholder="t('searchOther')" style="margin-bottom: 0.55rem" />
     <div class="list-card">
       <div v-for="c in rows" :key="c.id" class="sale-row has-avatar">
-        <PaAvatar :name="c.name" :src="c.avatarPath" size="sm" />
+        <PersonAvatar
+          type="customer"
+          :name="c.name"
+          :photo="c.avatarPath"
+          :phone="c.phone"
+          :address="c.cityArea"
+          :card-no="c.cardNo"
+          :balance="c.outstanding"
+          size="sm"
+        />
         <div>
-          <strong>{{ c.name || '(unnamed)' }}</strong>
-          <small>{{ c.cityArea || c.phone || '—' }} · {{ inr(c.outstanding || 0) }}</small>
+          <span class="person-cell-name-row">
+            <strong>{{ c.name || '(unnamed)' }}</strong>
+            <CustomerCardChip :card-no="c.cardNo" />
+          </span>
+          <small v-if="Number(c.outstanding || 0)" class="muted">{{ inr(c.outstanding || 0) }}</small>
         </div>
       </div>
       <p v-if="!loading && !rows.length" class="muted" style="padding: 0.85rem; text-align: center">No customers</p>

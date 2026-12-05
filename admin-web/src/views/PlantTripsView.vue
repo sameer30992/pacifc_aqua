@@ -1,12 +1,14 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import http from '@/api/http'
-import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import { useHelpersStore } from '@/stores/helpers'
 
+const helpersStore = useHelpersStore()
 const rows = ref([])
 const summary = ref(null)
-const helpers = ref([])
 const products = ref([])
+const helpers = computed(() => helpersStore.list)
 const showForm = ref(false)
 const error = ref('')
 const form = reactive({
@@ -15,6 +17,17 @@ const form = reactive({
   qtyLifted: 10,
   notes: '',
 })
+
+function helperPerson(t) {
+  const h = helpersStore.byId(t.helperId)
+  return {
+    name: h?.name || t.helperName || '',
+    photo: h?.avatarPath || t.helperAvatarPath || '',
+    phone: h?.phone || '',
+    email: h?.email || '',
+    role: h?.role || '',
+  }
+}
 
 async function load() {
   const [s, t] = await Promise.all([
@@ -26,11 +39,10 @@ async function load() {
 }
 
 async function loadMasters() {
-  const [h, p] = await Promise.all([
-    http.get('/employees/helpers'),
+  const [, p] = await Promise.all([
+    helpersStore.ensureLoaded({ force: true }),
     http.get('/products', { params: { activeOnly: true } }),
   ])
-  helpers.value = h.data
   products.value = p.data
   form.helperId = helpers.value[0]?.id || null
   form.productId = products.value[0]?.id || null
@@ -116,7 +128,14 @@ onMounted(async () => {
               <td>{{ new Date(t.startedAt).toLocaleString('en-IN') }}</td>
               <td>
                 <span class="person-cell">
-                  <PaAvatar :name="t.helperName" kind="user" size="sm" />
+                  <PersonAvatar
+                    type="employee"
+                    kind="user"
+                    v-bind="helperPerson(t)"
+                    :detail-to="{ name: 'employees' }"
+                    detail-label="Open employees"
+                    size="sm"
+                  />
                   <span>{{ t.helperName }}</span>
                 </span>
               </td>

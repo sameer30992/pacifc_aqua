@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import PaAvatar from '@/components/PaAvatar.vue'
+import IosDateTimeField from '@/components/IosDateTimeField.vue'
+import IosSelectField from '@/components/IosSelectField.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const props = defineProps({
@@ -12,28 +14,41 @@ const props = defineProps({
   customer: { type: Object, default: null },
   helper: { type: Object, default: null },
   metaLine: { type: String, default: '' },
-  productsLabel: { type: String, default: 'Products · Given / Empty' },
+  productsLabel: { type: String, default: '' },
   hint: { type: String, default: '' },
   error: { type: String, default: '' },
+  /** When true, hide the products header / bill total / hint strip. */
+  compactProducts: { type: Boolean, default: false },
 })
 
 const lines = defineModel('lines', { type: Array, default: () => [] })
 const amountPaid = defineModel('amountPaid', { type: Number, default: 0 })
 const paymentMode = defineModel('paymentMode', { type: String, default: 'CASH' })
 const remarks = defineModel('remarks', { type: String, default: '' })
+/** ISO instant for visit / payment date-time */
+const visitAt = defineModel('visitAt', { type: String, default: '' })
 
 const emit = defineEmits(['close', 'submit'])
 
-const payModes = [
-  { id: 'CASH', label: 'Cash' },
-  { id: 'UPI', label: 'UPI' },
-  { id: 'BANK', label: 'Bank' },
-  { id: 'CREDIT', label: 'Credit' },
+function nowIso() {
+  return new Date().toISOString()
+}
+
+const payModeOptions = [
+  { value: 'CASH', label: 'Cash', ico: '₹' },
+  { value: 'UPI', label: 'UPI', ico: '⌁' },
+  { value: 'BANK', label: 'Bank', ico: '⌂' },
+  { value: 'CREDIT', label: 'Credit', ico: '◷' },
 ]
 
 const showPicker = ref(false)
 const pickSelected = ref(new Set())
 let lineUid = 0
+
+const catalogProducts = computed(() => {
+  const raw = props.products
+  return Array.isArray(raw) ? raw : []
+})
 
 const billTotal = computed(() =>
   (lines.value || []).reduce((sum, line) => {
@@ -42,8 +57,23 @@ const billTotal = computed(() =>
   }, 0),
 )
 
+const priorDue = computed(() => Number(props.customer?.due || 0))
+
+/** Amount above this bill + outstanding prior due becomes advance credit. */
+const advanceCredit = computed(() => {
+  const owed = Math.max(0, billTotal.value) + Math.max(0, priorDue.value)
+  const paid = Number(amountPaid.value) || 0
+  return Math.max(0, paid - owed)
+})
+
 const availableProducts = computed(() =>
-  (props.products || []).filter((p) => !(lines.value || []).some((l) => l.productId === p.id)),
+  catalogProducts.value.filter((p) => !(lines.value || []).some((l) => l.productId === p.id)),
+)
+
+const showProductsHeader = computed(
+  () =>
+    !props.compactProducts &&
+    !!(props.productsLabel || props.hint),
 )
 
 const addProductLabel = computed(() =>
@@ -59,7 +89,7 @@ function inr(n) {
 }
 
 function productById(id) {
-  return (props.products || []).find((p) => p.id === id)
+  return catalogProducts.value.find((p) => p.id === id)
 }
 
 function productIcon(p) {
@@ -101,10 +131,10 @@ const paidDisplay = computed(() =>
   amountPaid.value > 0 ? amountPaid.value : '',
 )
 
-function togglePicker() {
-  if (!availableProducts.value.length) return
-  showPicker.value = !showPicker.value
-  if (showPicker.value) pickSelected.value = new Set()
+function openPicker() {
+  if (!catalogProducts.value.length) return
+  showPicker.value = true
+  pickSelected.value = new Set()
 }
 
 /** Tap a product to add it immediately (avoids hidden “Add selected” below the fold). */
@@ -151,7 +181,12 @@ watch(
     if (!open) {
       showPicker.value = false
       pickSelected.value = new Set()
+      return
     }
+    if (!visitAt.value) visitAt.value = nowIso()
+    // Keep product list closed until "＋ Add product" is clicked
+    showPicker.value = false
+    pickSelected.value = new Set()
   },
 )
 </script>
@@ -175,7 +210,16 @@ watch(
 
           <div v-if="customer" class="deliver-parties">
             <div class="deliver-party deliver-party-customer">
-              <PaAvatar :name="customer.name" :photo="customer.avatarPath" size="md" />
+              <PersonAvatar
+                type="customer"
+                :name="customer.name"
+                :photo="customer.avatarPath"
+                :phone="customer.phone"
+                :address="customer.area"
+                :card-no="customer.cardNo"
+                :balance="customer.due"
+                size="md"
+              />
               <div class="deliver-party-text">
                 <strong>{{ customer.name || '—' }}</strong>
                 <small>
@@ -190,10 +234,14 @@ watch(
                 <span class="deliver-party-label">Helper</span>
                 <strong>{{ helper.name || '—' }}</strong>
               </div>
-              <PaAvatar
+              <PersonAvatar
+                type="employee"
+                kind="user"
                 :name="helper.name"
                 :photo="helper.avatarPath"
-                kind="user"
+                :phone="helper.phone"
+                :email="helper.email"
+                :role="helper.role"
                 size="md"
               />
             </div>
@@ -201,12 +249,12 @@ watch(
 
           <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
-          <div class="field field-tight">
-            <div class="dm-head">
-              <label style="margin:0">{{ productsLabel }}</label>
-              <span class="dm-bill">Bill <span>{{ inr(billTotal) }}</span></span>
+          <div class="field field-tight add-bill-products">
+            <div v-if="showProductsHeader" class="dm-head">
+              <label v-if="productsLabel" style="margin:0">{{ productsLabel }}</label>
+              <span v-if="productsLabel" class="dm-bill">Bill <span>{{ inr(billTotal) }}</span></span>
             </div>
-            <p v-if="hint" class="deliver-hint muted">{{ hint }}</p>
+            <p v-if="!compactProducts && hint" class="deliver-hint muted">{{ hint }}</p>
 
             <div v-if="lines.length" class="dm-cols">
               <span class="dm-col-label dm-col-prod"><strong>Product</strong></span>
@@ -274,27 +322,27 @@ watch(
               </button>
             </div>
 
-            <p v-if="!lines.length" class="add-bill-empty">
-              No products yet · tap below to add
+            <p v-if="!lines.length && !catalogProducts.length" class="add-bill-empty">
+              No products in catalog
             </p>
 
             <button
-              v-if="availableProducts.length"
+              v-if="availableProducts.length && !showPicker"
               type="button"
               class="btn btn-ghost btn-sm add-prod-btn"
-              @click="togglePicker"
+              @click="openPicker"
             >
               {{ addProductLabel }}
             </button>
 
-            <div v-if="showPicker" class="prod-picker">
+            <div v-if="showPicker && catalogProducts.length" class="prod-picker">
               <div class="prod-picker-head">
                 <p class="prod-picker-label">Tap to add products</p>
                 <span class="prod-picker-count">{{ lines.length }} on bill</span>
               </div>
               <div class="prod-picker-grid">
                 <button
-                  v-for="p in products"
+                  v-for="p in catalogProducts"
                   :key="p.id"
                   type="button"
                   class="prod-pick"
@@ -338,46 +386,52 @@ watch(
                 <strong class="deliver-pay-total">{{ inr(billTotal) }}</strong>
               </div>
               <div class="deliver-pay-due">
-                <span class="deliver-pay-kicker">Prior due</span>
-                <strong class="warn">{{ inr(customer?.due) }}</strong>
+                <span class="deliver-pay-kicker">{{ priorDue < 0 ? 'Prior advance' : 'Prior due' }}</span>
+                <strong :class="priorDue < 0 ? 'bill-amt-credit' : 'warn'">{{ inr(priorDue) }}</strong>
               </div>
             </div>
 
-            <div class="deliver-pay-methods" role="radiogroup" aria-label="Payment method">
-              <button
-                v-for="m in payModes"
-                :key="m.id"
-                type="button"
-                role="radio"
-                class="deliver-pay-method"
-                :class="{ active: paymentMode === m.id }"
-                :aria-checked="paymentMode === m.id ? 'true' : 'false'"
-                @click="selectPayMode(m.id)"
-              >
-                <span class="deliver-pay-method-ico" aria-hidden="true">
-                  <template v-if="m.id === 'CASH'">₹</template>
-                  <template v-else-if="m.id === 'UPI'">⌁</template>
-                  <template v-else-if="m.id === 'BANK'">⌂</template>
-                  <template v-else>◷</template>
-                </span>
-                <span>{{ m.label }}</span>
-              </button>
-            </div>
-
-            <div class="deliver-tender">
-              <label :for="`${titleId}-collected`">Amount collected</label>
-              <div class="deliver-tender-input">
-                <span aria-hidden="true">₹</span>
-                <input
-                  :id="`${titleId}-collected`"
-                  :value="paidDisplay"
-                  type="number"
-                  min="0"
-                  inputmode="numeric"
-                  placeholder="0"
-                  @input="onPaidInput"
+            <div class="deliver-tender-row">
+              <div class="deliver-tender deliver-tender-amount">
+                <label :for="`${titleId}-collected`">Amount collected</label>
+                <div class="deliver-tender-input">
+                  <span aria-hidden="true">₹</span>
+                  <input
+                    :id="`${titleId}-collected`"
+                    :value="paidDisplay"
+                    type="number"
+                    min="0"
+                    inputmode="numeric"
+                    placeholder="0"
+                    @input="onPaidInput"
+                  />
+                </div>
+              </div>
+              <div class="deliver-tender deliver-tender-mode">
+                <span class="deliver-tender-label">Payment mode</span>
+                <IosSelectField
+                  :model-value="paymentMode"
+                  class="deliver-pay-select"
+                  :options="payModeOptions"
+                  aria-label="Payment method"
+                  placeholder="Mode"
+                  @update:model-value="selectPayMode"
                 />
               </div>
+            </div>
+            <p v-if="advanceCredit > 0" class="deliver-advance-hint">
+              Advance {{ inr(advanceCredit) }} will stay on account
+            </p>
+
+            <div class="deliver-tender deliver-visit-at">
+              <label :for="`${titleId}-visit-at`">Date of payment</label>
+              <IosDateTimeField
+                :id="`${titleId}-visit-at`"
+                v-model="visitAt"
+                class="deliver-datetime-field"
+                aria-label="Date of payment"
+                placeholder="Select date & time"
+              />
             </div>
           </div>
 

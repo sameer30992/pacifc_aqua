@@ -5,24 +5,35 @@ import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { useSyncQueueStore } from '@/stores/syncQueue'
 import { useAuthStore } from '@/stores/auth'
+import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
+import { moneyRangeError } from '@/utils/money'
 import { productIcon } from '@/utils/productIcon'
 import { productAllowsEmpty } from '@/utils/productEmpty'
+import IosSelectField from '@/components/IosSelectField.vue'
 import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 
 const router = useRouter()
 const route = useRoute()
 const trip = useTripStore()
 const sync = useSyncQueueStore()
 const auth = useAuthStore()
+const customersStore = useCustomersStore()
 const { t, showGlassToast, openSheet } = inject('fieldUi')
 
-const customers = ref([])
 const products = ref([])
 const q = ref('')
 const searchFocused = ref(false)
 const showPicker = ref(false)
 const selectedCustomer = ref(null)
+
+const displayCustomer = computed(() => {
+  const c = selectedCustomer.value
+  if (!c?.id) return c
+  const live = customersStore.byId(c.id)
+  return live ? { ...c, ...live } : c
+})
 const lines = ref([])
 const mode = ref('CASH')
 const amountPaid = ref(0)
@@ -31,11 +42,11 @@ const error = ref('')
 const saving = ref(false)
 let lineUid = 0
 
-const payModes = [
-  { id: 'CASH', label: 'Cash', ico: '₹' },
-  { id: 'UPI', label: 'UPI', ico: '⌁' },
-  { id: 'BANK', label: 'Bank', ico: '⌂' },
-  { id: 'CREDIT', label: 'Credit', ico: '◷' },
+const payModeOptions = [
+  { value: 'CASH', label: 'Cash', ico: '₹' },
+  { value: 'UPI', label: 'UPI', ico: '⌁' },
+  { value: 'BANK', label: 'Bank', ico: '⌂' },
+  { value: 'CREDIT', label: 'Credit', ico: '◷' },
 ]
 
 const SUGGEST_LIMIT = 20
@@ -44,7 +55,7 @@ const filteredCustomers = computed(() => {
   const raw = q.value.trim()
   const s = raw.toLowerCase()
   const digits = raw.replace(/\D/g, '')
-  const list = customers.value
+  const list = customersStore.list
   if (!raw) return list.slice(0, SUGGEST_LIMIT)
   return list
     .filter((c) => {
@@ -110,7 +121,7 @@ const addProductLabel = computed(() =>
 )
 
 const customerDue = computed(() =>
-  Number(selectedCustomer.value?.outstanding ?? selectedCustomer.value?.due ?? 0),
+  Number(displayCustomer.value?.outstanding ?? displayCustomer.value?.due ?? 0),
 )
 
 const paidDisplay = computed(() => amountPaid.value)
@@ -121,14 +132,13 @@ onMounted(async () => {
     openSheet(t('plantOutTitle'), t('needLoadAlert'), () => router.replace({ name: 'helper-plant-out' }))
     return
   }
-  const [c, p] = await Promise.all([
-    http.get('/customers'),
+  const [, p] = await Promise.all([
+    customersStore.ensureLoaded(),
     http.get('/products', { params: { activeOnly: true } }),
   ])
-  customers.value = Array.isArray(c.data) ? c.data : c.data?.content || []
   products.value = (p.data || []).filter((x) => x.status !== 'INACTIVE')
   if (route.query.customerId) {
-    const found = customers.value.find((x) => String(x.id) === String(route.query.customerId))
+    const found = customersStore.byId(route.query.customerId)
     if (found) selectCustomer(found)
   }
   if (route.query.orderId) {
@@ -272,15 +282,33 @@ async function saveVisit() {
     if (!allowsEmpty(line) && (line.qtyMila || 0) > 0) {
       line.qtyMila = 0
     }
+    const given = Number(line.qtyDiya || 0)
+    const empty = allowsEmpty(line) ? Number(line.qtyMila || 0) : 0
+    if (given === 0 && empty === 0) {
+      error.value = t('lineNeedsQty', { name: line.name })
+      return
+    }
+  }
+  const visitLines = lines.value
+    .map((l) => ({
+      productId: l.productId,
+      qtyDiya: Number(l.qtyDiya || 0),
+      qtyMila: allowsEmpty(l) ? Number(l.qtyMila || 0) : 0,
+    }))
+    .filter((l) => l.qtyDiya > 0 || l.qtyMila > 0)
+  if (!visitLines.length) {
+    error.value = t('lineNeedsQty', { name: t('addProduct') })
+    return
+  }
+  const paidErr = moneyRangeError(amountPaid.value, t('amountCollected'))
+  if (paidErr) {
+    error.value = paidErr
+    return
   }
   const payload = {
     customerId: selectedCustomer.value.id,
     helperId: auth.user.id,
-    lines: lines.value.map((l) => ({
-      productId: l.productId,
-      qtyDiya: l.qtyDiya || 0,
-      qtyMila: allowsEmpty(l) ? l.qtyMila || 0 : 0,
-    })),
+    lines: visitLines,
     amountPaid: Number(amountPaid.value) || 0,
     paymentMode: mode.value,
     remarks: remarks.value || null,
@@ -365,14 +393,23 @@ async function saveVisit() {
 
     <div v-else class="deliver-parties field-customer-card">
       <div class="deliver-party deliver-party-customer">
-        <PaAvatar :name="selectedCustomer.name" :photo="selectedCustomer.avatarPath" size="md" />
+        <PersonAvatar
+          type="customer"
+          :name="displayCustomer.name"
+          :photo="displayCustomer.avatarPath"
+          :phone="displayCustomer.phone"
+          :address="displayCustomer.cityArea"
+          :card-no="displayCustomer.cardNo"
+          :balance="displayCustomer.outstanding"
+          size="md"
+        />
         <div class="deliver-party-text">
-          <strong>{{ selectedCustomer.name }}</strong>
-          <span class="visit-selected-phone">{{ formatPhone(selectedCustomer.phone) }}</span>
+          <strong>{{ displayCustomer.name }}</strong>
+          <span class="visit-selected-phone">{{ formatPhone(displayCustomer.phone) }}</span>
           <small>
             {{ t('moneyDue') }}
             <b class="warn">{{ inr(customerDue) }}</b>
-            <span v-if="selectedCustomer.cityArea"> · {{ selectedCustomer.cityArea }}</span>
+            <span v-if="displayCustomer.cityArea"> · {{ displayCustomer.cityArea }}</span>
           </small>
         </div>
         <button type="button" class="link-btn" @click="clearCustomer">{{ t('changeCustomer') }}</button>
@@ -455,34 +492,31 @@ async function saveVisit() {
         </div>
       </div>
 
-      <div class="deliver-pay-methods" role="radiogroup" :aria-label="t('payment')">
-        <button
-          v-for="m in payModes"
-          :key="m.id"
-          type="button"
-          role="radio"
-          class="deliver-pay-method"
-          :class="{ active: mode === m.id }"
-          :aria-checked="mode === m.id ? 'true' : 'false'"
-          @click="setMode(m.id)"
-        >
-          <span class="deliver-pay-method-ico" aria-hidden="true">{{ m.ico }}</span>
-          <span>{{ m.label }}</span>
-        </button>
-      </div>
-
-      <div class="deliver-tender">
-        <label for="field-amount-collected">{{ t('amountCollected') }}</label>
-        <div class="deliver-tender-input">
-          <span aria-hidden="true">₹</span>
-          <input
-            id="field-amount-collected"
-            :value="paidDisplay"
-            type="number"
-            min="0"
-            inputmode="numeric"
-            placeholder="0"
-            @input="onPaidInput"
+      <div class="deliver-tender-row">
+        <div class="deliver-tender deliver-tender-amount">
+          <label for="field-amount-collected">{{ t('amountCollected') }}</label>
+          <div class="deliver-tender-input">
+            <span aria-hidden="true">₹</span>
+            <input
+              id="field-amount-collected"
+              :value="paidDisplay"
+              type="number"
+              min="0"
+              inputmode="numeric"
+              placeholder="0"
+              @input="onPaidInput"
+            />
+          </div>
+        </div>
+        <div class="deliver-tender deliver-tender-mode">
+          <span class="deliver-tender-label">{{ t('payment') }}</span>
+          <IosSelectField
+            :model-value="mode"
+            class="deliver-pay-select"
+            :options="payModeOptions"
+            :aria-label="t('payment')"
+            placeholder="Mode"
+            @update:model-value="setMode"
           />
         </div>
       </div>

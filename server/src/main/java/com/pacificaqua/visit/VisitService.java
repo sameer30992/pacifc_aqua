@@ -2,6 +2,7 @@ package com.pacificaqua.visit;
 
 import com.pacificaqua.auth.SecurityUtils;
 import com.pacificaqua.common.ApiException;
+import com.pacificaqua.common.MoneyLimits;
 import com.pacificaqua.common.PageResponse;
 import com.pacificaqua.domain.*;
 import com.pacificaqua.domain.enums.PaymentStatus;
@@ -59,22 +60,86 @@ public class VisitService {
 
   @Transactional(readOnly = true)
   public PageResponse<VisitResponse> list(
-      LocalDate from, LocalDate to, String q, PaymentStatus status, String area, Long helperId, int page, int size) {
-    Instant fromTs = (from != null ? from : LocalDate.now(ZONE).withDayOfMonth(1)).atStartOfDay(ZONE).toInstant();
-    Instant toTs = (to != null ? to.plusDays(1) : LocalDate.now(ZONE).plusDays(1)).atStartOfDay(ZONE).toInstant();
+      String from,
+      String to,
+      String q,
+      PaymentStatus status,
+      String area,
+      Long helperId,
+      Long tripId,
+      Long productId,
+      int page,
+      int size) {
+    Instant fromTs = resolveRangeStart(from);
+    Instant toTs = resolveRangeEndExclusive(to);
     Long scopedHelperId = helperId;
     var me = SecurityUtils.requireUser();
     if (me.getRole() == UserRole.HELPER) {
       scopedHelperId = me.getId();
     }
+    String query = blank(q);
+    if (query != null && query.startsWith("#")) {
+      query = query.substring(1).trim();
+      if (query.isEmpty()) query = null;
+    }
     Page<Visit> result =
-        visits.search(fromTs, toTs, blank(q), status, blank(area), scopedHelperId, PageRequest.of(page, size));
+        visits.search(
+            fromTs,
+            toTs,
+            query,
+            status,
+            blank(area),
+            scopedHelperId,
+            tripId,
+            productId,
+            PageRequest.of(page, size));
     return new PageResponse<>(
         toDtoList(result.getContent()),
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  /** Accepts YYYY-MM-DD or ISO date-time (e.g. 2026-11-30T00:00:00+05:30). */
+  private Instant resolveRangeStart(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return LocalDate.now(ZONE).withDayOfMonth(1).atStartOfDay(ZONE).toInstant();
+    }
+    String s = raw.trim();
+    if (s.length() == 10) {
+      return LocalDate.parse(s).atStartOfDay(ZONE).toInstant();
+    }
+    return parseInstant(s);
+  }
+
+  /**
+   * Inclusive end bound → exclusive Instant for visitAt &lt; to.
+   * Date-only → next day 00:00. Date-time (e.g. 23:59:59.999) → +1ms.
+   */
+  private Instant resolveRangeEndExclusive(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return LocalDate.now(ZONE).plusDays(1).atStartOfDay(ZONE).toInstant();
+    }
+    String s = raw.trim();
+    if (s.length() == 10) {
+      return LocalDate.parse(s).plusDays(1).atStartOfDay(ZONE).toInstant();
+    }
+    return parseInstant(s).plusMillis(1);
+  }
+
+  private Instant parseInstant(String raw) {
+    // Query strings turn '+' into space (e.g. "+05:30" → " 05:30")
+    String s = raw.trim().replace(' ', '+');
+    try {
+      return Instant.parse(s);
+    } catch (Exception ignored) {
+      try {
+        return java.time.OffsetDateTime.parse(s).toInstant();
+      } catch (Exception ex) {
+        throw ApiException.badRequest("Invalid date range: " + raw);
+      }
+    }
   }
 
   @Transactional
@@ -110,22 +175,22 @@ public class VisitService {
         .findFirstByHelperIdAndStatusOrderByStartedAtDesc(helperId, PlantTripStatus.LOADED)
         .orElse(null);
     if (openTrip != null) {
+      visit.setPlantTripId(openTrip.getId());
       // Rebuild delivered from active visits so van stock reflects earlier drops on this trip
       openTrip = rebuildVanFromVisits(openTrip);
     }
 
     BigDecimal total = BigDecimal.ZERO;
     Map<Long, Integer> reservedOnBill = new HashMap<>();
-    for (LineRequest lineReq : req.lines()) {
-      if (lineReq.qtyDiya() < 0 || lineReq.qtyMila() < 0) {
+    List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
+    for (LineRequest lineReq : lineReqs) {
+      int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
+      int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
+      if (qtyDiya < 0 || qtyMila < 0) {
         throw ApiException.badRequest("Quantities cannot be negative");
-      }
-      if (lineReq.qtyDiya() == 0 && lineReq.qtyMila() == 0) {
-        throw ApiException.badRequest("Each line needs Given or Empty qty");
       }
       Product product = products.findById(lineReq.productId())
           .orElseThrow(() -> ApiException.notFound("Product not found: " + lineReq.productId()));
-      int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
       if (qtyMila > 0 && !ProductRules.allowsEmptyReturn(product)) {
         throw ApiException.badRequest(
             "Empty return is only for jars · not allowed for " + product.getName());
@@ -133,7 +198,11 @@ public class VisitService {
       if (!ProductRules.allowsEmptyReturn(product)) {
         qtyMila = 0;
       }
-      int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
+      // Empty-only OK (given 0); both blank is not stored
+      if (qtyDiya == 0 && qtyMila == 0) {
+        throw ApiException.badRequest(
+            "Each line needs Given or Empty qty · " + product.getName());
+      }
       if (qtyDiya > 0 && openTrip != null) {
         int reserved = reservedOnBill.getOrDefault(product.getId(), 0);
         assertVanHasStock(openTrip, product, qtyDiya + reserved);
@@ -155,12 +224,23 @@ public class VisitService {
     }
 
     BigDecimal paid = req.amountPaid() == null ? BigDecimal.ZERO : req.amountPaid();
-    if (paid.compareTo(BigDecimal.ZERO) < 0) throw ApiException.badRequest("Amount paid cannot be negative");
-    if (paid.compareTo(total) > 0) throw ApiException.badRequest("Amount paid cannot exceed total");
+    if (paid.compareTo(BigDecimal.ZERO) < 0) {
+      throw ApiException.badRequest("Amount paid cannot be negative");
+    }
+    MoneyLimits.requireInRange(total, "Bill total");
+    MoneyLimits.requireInRange(paid, "Amount collected");
+    boolean paymentOnly = visit.getLines().isEmpty();
+    if (paymentOnly && paid.compareTo(BigDecimal.ZERO) <= 0) {
+      throw ApiException.badRequest("Add at least one product or a payment amount");
+    }
+    // Paid may exceed this bill + prior due → advance / customer credit (negative balance)
+    BigDecimal balance = total.subtract(paid);
+    MoneyLimits.requireInRange(balance, "Bill balance");
 
     visit.setAmountTotal(total);
     visit.setAmountPaid(paid);
-    visit.setBalance(total.subtract(paid));
+    // Negative balance = advance credit on the customer's ledger
+    visit.setBalance(balance);
     visit.setPaymentStatus(statusFor(total, paid));
 
     Visit saved = visits.save(visit);
@@ -185,7 +265,9 @@ public class VisitService {
     Visit visit = visits.findById(id).orElseThrow(() -> ApiException.notFound("Visit not found"));
     if (visit.getStatus() != VisitStatus.ACTIVE) throw ApiException.badRequest("Visit is void");
     if (req.amount().compareTo(BigDecimal.ZERO) <= 0) throw ApiException.badRequest("Amount must be > 0");
+    MoneyLimits.requireInRange(req.amount(), "Payment amount");
     BigDecimal newPaid = visit.getAmountPaid().add(req.amount());
+    MoneyLimits.requireInRange(newPaid, "Amount paid");
     if (newPaid.compareTo(visit.getAmountTotal()) > 0) {
       throw ApiException.badRequest("Payment exceeds balance");
     }
@@ -214,13 +296,33 @@ public class VisitService {
     visit.setStatus(VisitStatus.VOID);
     visit.setVoidReason(req.reason());
     visit.setUpdatedBy(SecurityUtils.requireUser().getId());
-    plantTrips
-        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(visit.getHelperId(), PlantTripStatus.LOADED)
-        .ifPresent(trip -> {
-          applyVanDelivery(trip, visit.getLines(), -1);
-          plantTrips.save(trip);
-        });
+
+    // Open trip: delivery didn't happen — always unwind van delivered/empties
+    if (visit.getHelperId() != null) {
+      plantTrips
+          .findFirstByHelperIdAndStatusOrderByStartedAtDesc(visit.getHelperId(), PlantTripStatus.LOADED)
+          .ifPresent(trip -> {
+            applyVanDelivery(trip, visit.getLines(), -1);
+            plantTrips.save(trip);
+          });
+    }
+
+    // Factory stock: only when admin opts in (old trips / physical goods may already be gone)
+    if (Boolean.TRUE.equals(req.restoreStock())) {
+      restoreFactoryStock(visit.getLines());
+    }
+
     return toDto(visits.save(visit));
+  }
+
+  private void restoreFactoryStock(List<VisitLine> visitLines) {
+    if (visitLines == null || visitLines.isEmpty()) return;
+    for (VisitLine vl : visitLines) {
+      int diya = vl.getQtyDiya() == null ? 0 : vl.getQtyDiya();
+      if (diya <= 0 || vl.getProductId() == null) continue;
+      products.findById(vl.getProductId()).ifPresent(product ->
+          product.setStock(product.getStock() + diya));
+    }
   }
 
   /**
@@ -337,8 +439,12 @@ public class VisitService {
         customer != null ? customer.getName() : "",
         customer != null ? customer.getPhone() : null,
         customer != null ? customer.getCityArea() : null,
+        customer != null ? customer.getCardNo() : null,
+        customer != null ? customer.getAvatarPath() : null,
         v.getHelperId(),
         helper != null ? helper.getName() : null,
+        helper != null ? helper.getAvatarPath() : null,
+        v.getPlantTripId(),
         v.getVisitAt(),
         v.getPaymentMode(),
         v.getPaymentStatus(),

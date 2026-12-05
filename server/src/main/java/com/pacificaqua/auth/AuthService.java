@@ -71,16 +71,23 @@ public class AuthService {
     return tokensFor(user);
   }
 
-  /** Change own phone, password, and/or avatar. */
+  /** Change own name, phone, password, and/or avatar. */
   @Transactional
   public UserDto updateProfile(Long userId, ProfileUpdateRequest req) {
     User user = users.findById(userId).orElseThrow(() -> ApiException.notFound("User not found"));
+    boolean nameChange = false;
+    String nextName = null;
+    if (req.name() != null && !req.name().isBlank()) {
+      nextName = TextSanitizer.cleanRequired(req.name(), "Name");
+      if (nextName.length() > 120) throw ApiException.badRequest("Name too long");
+      nameChange = !nextName.equals(user.getName());
+    }
     boolean phoneChange = req.phone() != null && !req.phone().isBlank()
         && !req.phone().trim().equals(user.getPhone());
     boolean passChange = req.newPassword() != null && !req.newPassword().isBlank();
     boolean avatarTouched = req.avatarPath() != null; // "" clears; data URL / path updates
 
-    if (!phoneChange && !passChange && !avatarTouched) {
+    if (!nameChange && !phoneChange && !passChange && !avatarTouched) {
       throw ApiException.badRequest("Nothing to update");
     }
     if (phoneChange || passChange) {
@@ -90,6 +97,9 @@ public class AuthService {
       if (!encoder.matches(req.currentPassword(), user.getPasswordHash())) {
         throw ApiException.unauthorized("Current password is incorrect");
       }
+    }
+    if (nameChange) {
+      user.setName(nextName);
     }
     if (phoneChange) {
       String phone = normalizePhone(req.phone());

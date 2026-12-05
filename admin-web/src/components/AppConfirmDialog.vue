@@ -6,7 +6,11 @@ defineProps({
   confirmLabel: { type: String, default: 'Confirm' },
   cancelLabel: { type: String, default: 'Cancel' },
   danger: { type: Boolean, default: false },
+  /** Optional checkbox shown above actions (e.g. restore stock). */
+  optionLabel: { type: String, default: '' },
 })
+
+const optionChecked = defineModel('optionChecked', { type: Boolean, default: false })
 
 const emit = defineEmits(['confirm', 'cancel'])
 
@@ -40,6 +44,10 @@ function messageLines(message) {
             <br v-else />
           </template>
         </p>
+        <label v-if="optionLabel" class="app-dialog-option">
+          <input v-model="optionChecked" type="checkbox" />
+          <span>{{ optionLabel }}</span>
+        </label>
         <div class="app-dialog-actions">
           <button type="button" class="btn btn-ghost" @click="emit('cancel')">
             {{ cancelLabel }}

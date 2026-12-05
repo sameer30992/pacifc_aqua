@@ -97,7 +97,8 @@ function onEnter() {
 }
 
 function secondaryLine(c) {
-  return c.cityArea || c.cardNo || 'No address'
+  // Address only — phone is shown once above.
+  return c.cityArea || ''
 }
 </script>
 
@@ -162,9 +163,12 @@ function secondaryLine(c) {
           >
             <PaAvatar :name="c.name" :photo="c.avatarPath" size="sm" class="cust-suggest-av" />
             <span class="cust-suggest-text">
-              <strong>{{ c.name || '(blank)' }}</strong>
+              <span class="person-cell-name-row">
+                <strong>{{ c.name || '(blank)' }}</strong>
+                <span v-if="c.cardNo" class="cust-chip">Card · {{ c.cardNo }}</span>
+              </span>
               <span v-if="c.phone">{{ c.phone }}</span>
-              <span>{{ secondaryLine(c) }}</span>
+              <span v-if="secondaryLine(c)">{{ secondaryLine(c) }}</span>
             </span>
           </li>
         </template>

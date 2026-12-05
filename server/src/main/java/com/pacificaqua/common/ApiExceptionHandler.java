@@ -27,7 +27,7 @@ public class ApiExceptionHandler {
     Map<String, String> details = new HashMap<>();
     String first = null;
     for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
-      String msg = fe.getDefaultMessage() == null ? "invalid" : fe.getDefaultMessage();
+      String msg = humanConstraintMessage(fe);
       details.put(fe.getField(), msg);
       if (first == null) {
         first = humanField(fe.getField()) + ": " + msg;
@@ -37,12 +37,24 @@ public class ApiExceptionHandler {
     return ResponseEntity.badRequest().body(new ApiError("VALIDATION_ERROR", message, details));
   }
 
+  private static String humanConstraintMessage(FieldError fe) {
+    String msg = fe.getDefaultMessage() == null ? "invalid" : fe.getDefaultMessage();
+    if ("avatarPath".equals(fe.getField()) || "imagePath".equals(fe.getField())) {
+      if (msg.startsWith("size must be between")) {
+        return MediaLimits.SIZE_MESSAGE;
+      }
+    }
+    return msg;
+  }
+
   private static String humanField(String field) {
     if (field == null || field.isBlank()) return "Field";
     return switch (field) {
       case "avatarPath" -> "Profile picture";
       case "imagePath" -> "Product image";
       case "defaultRate" -> "Rate";
+      case "amountPaid" -> "Amount collected";
+      case "amount" -> "Amount";
       case "cityArea" -> "City / area";
       case "phoneOrEmail" -> "Phone or email";
       case "currentPassword" -> "Current password";

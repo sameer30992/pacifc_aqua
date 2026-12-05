@@ -6,16 +6,19 @@ import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { useOrdersInboxStore } from '@/stores/ordersInbox'
 import { useAuthStore } from '@/stores/auth'
-import PaAvatar from '@/components/PaAvatar.vue'
+import { useCustomersStore } from '@/stores/customers'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import ProductQtyPills from '@/components/ProductQtyPills.vue'
 import { productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const trip = useTripStore()
 const inbox = useOrdersInboxStore()
 const auth = useAuthStore()
+const customersStore = useCustomersStore()
 const { t } = inject('fieldUi')
 
-const stats = ref({ visits: 0, collected: 0, pending: 0, empties: 0 })
+const stats = ref({ visits: 0, empties: 0 })
 const recent = ref([])
 const tripCount = ref(0)
 const tripStartedAt = ref(null)
@@ -79,40 +82,6 @@ function visitOnTrip(v, startMs) {
   return at >= startMs - 60_000
 }
 
-function visitLineIcon(l) {
-  return productIcon(productById[l.productId] || { name: l.productName, imagePath: l.imagePath })
-}
-
-/** Icon pills: given (×n) and empty returns (↓n) both shown when present. */
-function visitProductCells(v) {
-  const cells = []
-  for (const l of v.lines || []) {
-    const given = Number(l.qtyDiya || 0)
-    const empty = Number(l.qtyMila || 0)
-    const name = l.productName || 'Product'
-    const icon = visitLineIcon(l)
-    if (given > 0) {
-      cells.push({
-        key: `g-${v.id}-${l.productId}`,
-        name,
-        label: `×${given}`,
-        kind: 'given',
-        icon,
-      })
-    }
-    if (empty > 0) {
-      cells.push({
-        key: `e-${v.id}-${l.productId}`,
-        name: `${name} · ${t('visitEmptyShort')}`,
-        label: `↓${empty}`,
-        kind: 'empty',
-        icon,
-      })
-    }
-  }
-  return cells
-}
-
 function visitWhenLabel(v) {
   if (!v?.visitAt) return '—'
   return new Intl.DateTimeFormat('en-IN', {
@@ -122,6 +91,13 @@ function visitWhenLabel(v) {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(v.visitAt))
+}
+
+function visitMeta(v) {
+  const parts = [v.visitNo]
+  if (v.tripId) parts.push(t('visitMetaTrip', { n: v.tripId }))
+  parts.push(visitWhenLabel(v))
+  return parts.join(' · ')
 }
 
 /** Money hint: Due = balance left; Paid = cleared; no PENDING jargon. */
@@ -164,8 +140,6 @@ async function loadHome() {
     const { data } = await http.get('/visits', { params: { from, to: from, page: 0, size: 100 } })
     const items = data?.content || data?.items || []
     stats.value.visits = items.length
-    stats.value.collected = items.reduce((s, v) => s + Number(v.amountPaid || 0), 0)
-    stats.value.pending = items.reduce((s, v) => s + Number(v.balance || 0), 0)
     stats.value.empties = items.reduce(
       (s, v) => s + (v.lines || []).reduce((a, l) => a + Number(l.qtyMila || 0), 0),
       0,
@@ -201,7 +175,10 @@ function primaryAction() {
   else router.push({ name: 'helper-plant-out' })
 }
 
-onMounted(loadHome)
+onMounted(async () => {
+  customersStore.ensureLoaded().catch(() => {})
+  await loadHome()
+})
 </script>
 
 <template>
@@ -313,8 +290,6 @@ onMounted(loadHome)
 
     <div class="stats">
       <div class="stat"><span>{{ t('visits') }}</span><strong>{{ stats.visits }}</strong></div>
-      <div class="stat"><span>{{ t('collected') }}</span><strong>{{ inr(stats.collected) }}</strong></div>
-      <div class="stat"><span>{{ t('pending') }}</span><strong>{{ inr(stats.pending) }}</strong></div>
       <div class="stat"><span>{{ t('empties') }}</span><strong>{{ stats.empties }}</strong></div>
     </div>
 
@@ -344,7 +319,16 @@ onMounted(loadHome)
       >
         <div class="home-visit-top">
           <div class="home-visit-who">
-            <PaAvatar :name="v.customerName" size="sm" />
+            <PersonAvatar
+              type="customer"
+              :name="v.customerName"
+              :photo="customersStore.byId(v.customerId)?.avatarPath || v.customerAvatarPath"
+              :phone="customersStore.byId(v.customerId)?.phone || v.customerPhone"
+              :address="customersStore.byId(v.customerId)?.cityArea || v.customerArea"
+              :card-no="customersStore.byId(v.customerId)?.cardNo || v.customerCardNo"
+              :balance="customersStore.byId(v.customerId)?.outstanding"
+              size="sm"
+            />
             <strong>{{ v.customerName }}</strong>
           </div>
           <div class="home-visit-amt">
@@ -352,22 +336,10 @@ onMounted(loadHome)
             <small :class="visitMoneyHint(v).cls">{{ visitMoneyHint(v).text }}</small>
           </div>
         </div>
-        <div class="home-visit-prods" role="list">
-          <span
-            v-for="cell in visitProductCells(v)"
-            :key="cell.key"
-            class="prod-cell"
-            :class="{ 'is-empty': cell.kind === 'empty' }"
-            role="listitem"
-            :title="cell.name"
-            :aria-label="cell.name"
-          >
-            <img :src="cell.icon" :alt="cell.name" />
-            <b>{{ cell.label }}</b>
-          </span>
-          <span v-if="!visitProductCells(v).length" class="home-visit-none">—</span>
+        <div class="home-visit-prods">
+          <ProductQtyPills :visit="v" :products="productById" />
         </div>
-        <small class="home-visit-when">{{ v.visitNo }} · {{ visitWhenLabel(v) }}</small>
+        <small class="home-visit-when">{{ visitMeta(v) }}</small>
       </button>
       <p v-if="!recent.length" class="muted" style="padding: 0.75rem; text-align: center">
         {{ t('recentVisitsEmpty') }}

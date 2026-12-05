@@ -2,10 +2,14 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '@/api/http'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import ProductQtyPills from '@/components/ProductQtyPills.vue'
+import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
 
 const route = useRoute()
 const router = useRouter()
+const customersStore = useCustomersStore()
 const { t, showGlassToast } = inject('fieldUi')
 
 const visit = ref(null)
@@ -15,6 +19,20 @@ const error = ref('')
 const saving = ref(false)
 
 const balance = computed(() => Number(visit.value?.balance || 0))
+
+const customerPerson = computed(() => {
+  const v = visit.value
+  if (!v) return {}
+  const c = customersStore.byId(v.customerId)
+  return {
+    name: c?.name || v.customerName || '',
+    photo: c?.avatarPath || v.customerAvatarPath || '',
+    phone: c?.phone || v.customerPhone || '',
+    address: c?.cityArea || v.customerArea || '',
+    cardNo: c?.cardNo || v.customerCardNo || '',
+    balance: c?.outstanding,
+  }
+})
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -49,7 +67,10 @@ async function savePayment() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  customersStore.ensureLoaded().catch(() => {})
+  await load()
+})
 </script>
 
 <template>
@@ -58,19 +79,19 @@ onMounted(load)
     <template v-if="visit">
       <h2 class="screen-title">{{ visit.visitNo }}</h2>
       <div class="list-card" style="padding: 0.75rem">
-        <div class="balance-kpi"><span>{{ t('customer') }}</span><strong>{{ visit.customerName }}</strong></div>
+        <div class="sale-row has-avatar" style="padding: 0 0 0.65rem; margin-bottom: 0.35rem; border-bottom: 1px solid rgba(15, 23, 42, 0.08)">
+          <PersonAvatar type="customer" v-bind="customerPerson" size="md" />
+          <div>
+            <strong>{{ visit.customerName }}</strong>
+            <small>{{ t('customer') }}</small>
+          </div>
+        </div>
         <div class="balance-kpi"><span>{{ t('status') }}</span><strong>{{ visit.paymentStatus }}</strong></div>
         <div class="balance-kpi"><span>{{ t('total') }}</span><strong>{{ inr(visit.amountTotal) }}</strong></div>
         <div class="balance-kpi"><span>{{ t('balance') }}</span><strong>{{ inr(visit.balance) }}</strong></div>
       </div>
-      <div class="list-card" style="margin-top: 0.55rem">
-        <div v-for="(l, i) in visit.lines || []" :key="i" class="sale-row">
-          <div>
-            <strong>{{ l.productName }}</strong>
-            <small>Given {{ l.qtyDiya }} · Empty {{ l.qtyMila }}</small>
-          </div>
-          <strong>{{ inr(l.lineAmount) }}</strong>
-        </div>
+      <div class="list-card" style="padding: 0.75rem; margin-top: 0.55rem">
+        <ProductQtyPills :visit="visit" />
       </div>
       <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
       <div v-if="balance > 0" class="list-card" style="padding: 0.75rem; margin-top: 0.55rem">

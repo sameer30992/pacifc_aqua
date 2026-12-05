@@ -27,8 +27,18 @@ public class OrderController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) Long customerId,
-      @RequestParam(required = false) Long helperId) {
-    return service.list(status, date, from, to, customerId, helperId);
+      @RequestParam(required = false) Long helperId,
+      @RequestParam(required = false) Boolean unassigned,
+      @RequestParam(required = false) Boolean dueToday) {
+    return service.list(status, date, from, to, customerId, helperId, unassigned, dueToday);
+  }
+
+  @GetMapping("/address-suggestions")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  public List<AddressSuggestion> addressSuggestions(
+      @RequestParam(required = false, defaultValue = "") String q,
+      @RequestParam(required = false) Long customerId) {
+    return service.addressSuggestions(q, customerId);
   }
 
   @GetMapping("/mine")

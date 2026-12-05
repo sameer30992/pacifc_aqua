@@ -4,8 +4,6 @@ import com.pacificaqua.common.PageResponse;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.visit.VisitDtos.*;
 import jakarta.validation.Valid;
-import java.time.LocalDate;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,15 +19,17 @@ public class VisitController {
 
   @GetMapping
   public PageResponse<VisitResponse> list(
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) String from,
+      @RequestParam(required = false) String to,
       @RequestParam(required = false) String q,
       @RequestParam(required = false) PaymentStatus status,
       @RequestParam(required = false) String area,
       @RequestParam(required = false) Long helperId,
+      @RequestParam(required = false) Long tripId,
+      @RequestParam(required = false) Long productId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return service.list(from, to, q, status, area, helperId, page, size);
+    return service.list(from, to, q, status, area, helperId, tripId, productId, page, size);
   }
 
   @PostMapping

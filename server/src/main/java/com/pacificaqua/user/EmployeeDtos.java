@@ -1,5 +1,6 @@
 package com.pacificaqua.user;
 
+import com.pacificaqua.common.MediaLimits;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import jakarta.validation.constraints.NotBlank;
@@ -26,5 +27,6 @@ public final class EmployeeDtos {
       @NotNull UserRole role,
       @Size(max = 72) String password,
       /** data URL, existing path, or null — persisted to disk before DB store */
-      @Size(max = 2_500_000) String avatarPath) {}
+      @Size(max = MediaLimits.MAX_DATA_URL_CHARS, message = MediaLimits.SIZE_MESSAGE)
+          String avatarPath) {}
 }

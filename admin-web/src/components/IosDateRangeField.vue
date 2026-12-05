@@ -235,6 +235,17 @@ function pickThisMonth() {
   commitRange(startD, endD)
 }
 
+/** End the range at today — uses the start just picked, or the existing from date. */
+function pickTillToday() {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const midPick = draftFrom.value && !draftTo.value
+  const startD = midPick
+    ? draftFrom.value
+    : (parseIso(from.value) || draftFrom.value || today)
+  commitRange(startD, today)
+}
+
 function onDocPointer(e) {
   if (!open.value) return
   if (rootEl.value?.contains(e.target)) return
@@ -358,7 +369,10 @@ watch(open, async (v) => {
           <button type="button" class="ios-date-clear-btn" :disabled="!hasValue && !draftFrom" @click="clearDates">
             Clear
           </button>
-          <button type="button" class="ios-date-today" @click="pickThisMonth">This month</button>
+          <div class="ios-range-foot-actions">
+            <button type="button" class="ios-date-today" @click="pickTillToday">Till today</button>
+            <button type="button" class="ios-date-today" @click="pickThisMonth">This month</button>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -651,6 +665,14 @@ watch(open, async (v) => {
   justify-content: space-between;
   gap: 0.5rem;
   padding-top: 0.4rem;
+}
+
+.ios-range-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .ios-date-today,

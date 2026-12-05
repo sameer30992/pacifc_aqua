@@ -3,6 +3,7 @@ import { computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSyncQueueStore } from '@/stores/syncQueue'
+import PaAvatar from '@/components/PaAvatar.vue'
 import { APP_MODE_ADMIN, canUseAdminWeb } from '@/utils/rbac'
 
 const router = useRouter()
@@ -63,6 +64,13 @@ function switchAdmin() {
     </div>
 
     <div class="list-card" style="margin-top: 0.65rem">
+      <button type="button" class="sale-row tap-row has-avatar" @click="router.push({ name: 'helper-profile', query: { from: 'helper-more' } })">
+        <PaAvatar :name="auth.user?.name" :photo="auth.user?.avatarPath" kind="user" size="sm" />
+        <div>
+          <strong>{{ t('profileTitle') }}</strong>
+          <small>{{ auth.user?.name }} · {{ t('profileHint') }}</small>
+        </div>
+      </button>
       <button
         v-if="canUseAdminWeb(auth.role)"
         type="button"

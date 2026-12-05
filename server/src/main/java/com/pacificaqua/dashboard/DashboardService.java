@@ -52,15 +52,17 @@ public class DashboardService {
     List<Visit> recent = visits.findTop8ByStatusOrderByVisitAtDesc(VisitStatus.ACTIVE);
     List<RecentSale> enriched = new ArrayList<>();
     for (Visit v : recent) {
-      String customerName = customers.findById(v.getCustomerId()).map(c -> c.getName()).orElse("Customer");
-      String helperName = v.getHelperId() == null
-          ? "—"
-          : users.findById(v.getHelperId()).map(u -> u.getName()).orElse("Helper");
+      var customer = customers.findById(v.getCustomerId()).orElse(null);
+      var helper = v.getHelperId() == null ? null : users.findById(v.getHelperId()).orElse(null);
       enriched.add(new RecentSale(
           v.getId(),
           v.getVisitNo(),
-          customerName,
-          helperName,
+          v.getCustomerId(),
+          customer != null ? customer.getName() : "Customer",
+          customer != null ? customer.getAvatarPath() : null,
+          v.getHelperId(),
+          helper != null ? helper.getName() : "—",
+          helper != null ? helper.getAvatarPath() : null,
           v.getAmountTotal(),
           v.getPaymentStatus().name()));
     }
@@ -79,7 +81,7 @@ public class DashboardService {
 
     Map<String, BigDecimal> payMix = new HashMap<>();
     Map<String, BigDecimal> prodMix = new HashMap<>();
-    for (Visit v : visits.search(from, to, null, null, null, null, org.springframework.data.domain.PageRequest.of(0, 500))) {
+    for (Visit v : visits.search(from, to, null, null, null, null, null, null, org.springframework.data.domain.PageRequest.of(0, 500))) {
       payMix.merge(v.getPaymentStatus().name(), v.getAmountTotal(), BigDecimal::add);
       for (var line : v.getLines()) {
         prodMix.merge(line.getProductNameSnap(), line.getLineAmount(), BigDecimal::add);
