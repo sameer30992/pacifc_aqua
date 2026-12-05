@@ -29,4 +29,8 @@ public final class EmployeeDtos {
       /** data URL, existing path, or null — persisted to disk before DB store */
       @Size(max = MediaLimits.MAX_DATA_URL_CHARS, message = MediaLimits.SIZE_MESSAGE)
           String avatarPath) {}
+
+  /** Admin sets a new password — no current password required. */
+  public record ResetPasswordRequest(
+      @NotBlank @Size(min = 6, max = 72) String password) {}
 }

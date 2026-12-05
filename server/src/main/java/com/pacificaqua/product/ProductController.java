@@ -2,6 +2,8 @@ package com.pacificaqua.product;
 
 import com.pacificaqua.product.ProductDtos.ProductRequest;
 import com.pacificaqua.product.ProductDtos.ProductResponse;
+import com.pacificaqua.product.ProductDtos.PsSummaryResponse;
+import com.pacificaqua.product.ProductDtos.PurchaseResponse;
 import com.pacificaqua.product.ProductDtos.StockPatch;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -23,6 +25,24 @@ public class ProductController {
     return service.list(activeOnly);
   }
 
+  @GetMapping("/purchases")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  public List<PurchaseResponse> purchases(
+      @RequestParam(required = false) String from,
+      @RequestParam(required = false) String to,
+      @RequestParam(required = false) Long productId) {
+    return service.listPurchases(from, to, productId);
+  }
+
+  @GetMapping("/ps-summary")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  public PsSummaryResponse psSummary(
+      @RequestParam(required = false) String from,
+      @RequestParam(required = false) String to,
+      @RequestParam(required = false) Long productId) {
+    return service.psSummary(from, to, productId);
+  }
+
   @PostMapping
   @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public ProductResponse create(@Valid @RequestBody ProductRequest request) {
@@ -38,7 +58,7 @@ public class ProductController {
   @PatchMapping("/{id}/stock")
   @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public ProductResponse stock(@PathVariable Long id, @Valid @RequestBody StockPatch patch) {
-    return service.setStock(id, patch.stock());
+    return service.setStock(id, patch.stock(), patch.amountPaid());
   }
 
   @DeleteMapping("/{id}")

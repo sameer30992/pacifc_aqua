@@ -14,9 +14,17 @@ const error = ref('')
 const form = reactive({
   helperId: null,
   productId: null,
-  qtyLifted: 10,
+  qtyLifted: 1,
   notes: '',
 })
+
+const selectedProduct = computed(() =>
+  products.value.find((p) => Number(p.id) === Number(form.productId)),
+)
+const plantLeft = computed(() => Math.max(0, Number(selectedProduct.value?.stock) || 0))
+const loadableProducts = computed(() =>
+  (products.value || []).filter((p) => Math.max(0, Number(p.stock) || 0) > 0),
+)
 
 function helperPerson(t) {
   const h = helpersStore.byId(t.helperId)
@@ -27,6 +35,12 @@ function helperPerson(t) {
     email: h?.email || '',
     role: h?.role || '',
   }
+}
+
+function onProductChange() {
+  const left = plantLeft.value
+  if (left <= 0) form.qtyLifted = 0
+  else if (!form.qtyLifted || form.qtyLifted > left) form.qtyLifted = Math.min(10, left)
 }
 
 async function load() {
@@ -45,18 +59,38 @@ async function loadMasters() {
   ])
   products.value = p.data
   form.helperId = helpers.value[0]?.id || null
-  form.productId = products.value[0]?.id || null
+  const firstInStock = loadableProducts.value[0]
+  form.productId = firstInStock?.id || products.value[0]?.id || null
+  onProductChange()
 }
 
 async function save() {
   error.value = ''
+  const left = plantLeft.value
+  const qty = Number(form.qtyLifted) || 0
+  if (!form.productId) {
+    error.value = 'Select a product'
+    return
+  }
+  if (qty <= 0) {
+    error.value = 'Qty lifted must be at least 1'
+    return
+  }
+  if (qty > left) {
+    error.value =
+      left <= 0
+        ? `${selectedProduct.value?.name || 'Product'} is out of stock at plant`
+        : `Only ${left} ${selectedProduct.value?.name || 'units'} in plant stock`
+    return
+  }
   try {
     await http.post('/plant-trips', {
       helperId: form.helperId,
       notes: form.notes,
-      lines: [{ productId: form.productId, qtyLifted: form.qtyLifted }],
+      lines: [{ productId: form.productId, qtyLifted: qty }],
     })
     showForm.value = false
+    await loadMasters()
     await load()
   } catch (e) {
     error.value = e.response?.data?.message || 'Failed to log lift'
@@ -98,13 +132,24 @@ onMounted(async () => {
         </div>
         <div class="form-field">
           <label>Product <span class="req">*</span></label>
-          <select v-model="form.productId">
-            <option v-for="p in products" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <select v-model="form.productId" @change="onProductChange">
+            <option v-for="p in products" :key="p.id" :value="p.id" :disabled="(Number(p.stock) || 0) <= 0">
+              {{ p.name }} — plant {{ Math.max(0, Number(p.stock) || 0) }}
+            </option>
           </select>
+          <p v-if="plantLeft <= 0" class="muted" style="margin: 0.35rem 0 0; font-size: 0.75rem">
+            Out of stock at plant — stock up first
+          </p>
         </div>
         <div class="form-field">
-          <label>Qty lifted</label>
-          <input v-model.number="form.qtyLifted" type="number" min="1" />
+          <label>Qty lifted <span class="muted">(max {{ plantLeft }})</span></label>
+          <input
+            v-model.number="form.qtyLifted"
+            type="number"
+            min="1"
+            :max="plantLeft || 1"
+            :disabled="plantLeft <= 0"
+          />
         </div>
         <div class="form-field">
           <label>Notes</label>

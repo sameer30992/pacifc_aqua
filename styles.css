@@ -1794,6 +1794,116 @@ body.admin-app {
   font-variant-numeric: tabular-nums;
 }
 
+/* P&S margin / FIFO summary */
+.ps-margin-strip {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0.65rem 0 0.35rem;
+}
+
+@media (min-width: 720px) {
+  .ps-margin-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .ps-margin-strip {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.ps-margin-kpi {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.8rem;
+  box-shadow: var(--shadow-glass);
+}
+
+.ps-margin-kpi span {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ps-margin-kpi strong {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.ps-margin-kpi small {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.ps-margin-kpi.is-margin {
+  border-color: rgba(34, 197, 94, 0.35);
+  background:
+    linear-gradient(165deg, rgba(34, 197, 94, 0.14), transparent 60%),
+    var(--glass-strong);
+}
+
+.ps-margin-kpi.is-margin strong {
+  color: #15803d;
+}
+
+.ps-margin-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+}
+
+.ps-purchase-block,
+.ps-sales-head {
+  margin: 0.35rem 0 0.55rem;
+}
+
+.ps-purchase-head,
+.ps-sales-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.ps-purchase-head h3,
+.ps-sales-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.ps-purchase-head .muted,
+.ps-sales-head .muted {
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+.ps-purchase-table {
+  margin-bottom: 0.85rem;
+}
+
+.product-box-meta,
+.product-buy-meta {
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+}
+
+.product-card .rate small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -9,8 +9,8 @@ import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
 
 const UNIT_OPTIONS = [
   { value: 'jar', label: 'Jar', sub: 'Returnable · empties allowed' },
-  { value: 'bottle', label: 'Bottle', sub: 'Sold by pack' },
-  { value: 'pouch', label: 'Pouch', sub: 'Sold by pack' },
+  { value: 'bottle', label: 'Bottle', sub: 'Sold by box' },
+  { value: 'pouch', label: 'Pouch', sub: 'Sold by box' },
   { value: 'pcs', label: 'Pcs', sub: 'Accessory / other' },
 ]
 
@@ -32,13 +32,14 @@ const form = reactive({
   name: '',
   unit: 'jar',
   defaultRate: 40,
+  costRate: 0,
   caseQty: null,
   stock: 0,
   status: 'ACTIVE',
   imagePath: '/assets/products/icon-jar-20l.png',
 })
 
-/** Bottle / pouch products are sold by the pack. */
+/** Bottle / pouch products are sold by the box. */
 function usesCasePack(unit) {
   const u = String(unit || '').trim().toLowerCase()
   return u === 'bottle' || u === 'pouch'
@@ -89,6 +90,15 @@ const confirmState = reactive({
   title: 'Remove product',
   message: '',
   product: null,
+})
+
+const stockPay = reactive({
+  open: false,
+  product: null,
+  stock: 0,
+  delta: 0,
+  message: '',
+  amountPaid: 0,
 })
 
 const openMenuProduct = computed(() => {
@@ -171,6 +181,7 @@ function openCreate() {
     name: '',
     unit: 'jar',
     defaultRate: 40,
+    costRate: 0,
     caseQty: null,
     stock: 0,
     status: 'ACTIVE',
@@ -189,6 +200,7 @@ function openEdit(p) {
     name: p.name,
     unit: p.unit || 'jar',
     defaultRate: Number(p.defaultRate) || 0,
+    costRate: Number(p.costRate) || 0,
     caseQty: caseQtyOf(p),
     stock: Number(p.stock) || 0,
     status: p.status || 'ACTIVE',
@@ -237,7 +249,11 @@ async function save() {
         ? Math.floor(caseQtyRaw)
         : null
     if (usesCasePack(unit) && !caseQty) {
-      error.value = 'Enter bottles / pouches per pack (e.g. 12, 24)'
+      error.value = 'Enter bottles / pouches per box (e.g. 12, 24)'
+      return
+    }
+    if (form.costRate == null || Number(form.costRate) < 0) {
+      error.value = 'Enter a valid buy price'
       return
     }
     const payload = {
@@ -245,10 +261,16 @@ async function save() {
       name: form.name.trim(),
       unit,
       defaultRate: Number(form.defaultRate) || 0,
+      costRate: Number(form.costRate) || 0,
       caseQty,
       stock: Math.max(0, Number(form.stock) || 0),
       status: form.status,
-      imagePath: form.imagePath || null,
+    }
+    // Only send image when newly uploaded (data URL), cleared, or creating.
+    // Omitting on edit keeps the existing path and avoids re-validating seed assets.
+    const img = form.imagePath || ''
+    if (!form.id || img.startsWith('data:') || img === '') {
+      payload.imagePath = img || null
     }
     if (form.id) await http.put(`/products/${form.id}`, payload)
     else await http.post('/products', payload)
@@ -269,13 +291,14 @@ function onDraftInput(p, ev) {
   draftStock[p.id] = n
 }
 
-async function submitStock(p) {
-  if (!stockPending(p) || savingStockId.value === p.id) return
+async function patchStock(p, stock, amountPaid) {
+  if (savingStockId.value === p.id) return
   savingStockId.value = p.id
   error.value = ''
   try {
-    const stock = Math.max(0, Number(draftStock[p.id]) || 0)
-    await http.patch(`/products/${p.id}/stock`, { stock })
+    const body = { stock }
+    if (amountPaid != null) body.amountPaid = amountPaid
+    await http.patch(`/products/${p.id}/stock`, body)
     delete draftStock[p.id]
     await load()
   } catch (e) {
@@ -283,6 +306,43 @@ async function submitStock(p) {
   } finally {
     savingStockId.value = null
   }
+}
+
+function submitStock(p) {
+  if (!stockPending(p) || savingStockId.value === p.id) return
+  error.value = ''
+  const stock = Math.max(0, Number(draftStock[p.id]) || 0)
+  const prev = Math.max(0, Number(p.stock) || 0)
+  const delta = stock - prev
+  if (delta > 0) {
+    const unitCost = Math.max(0, Number(p.costRate) || 0)
+    const unitWord = usesCasePack(p.unit) ? 'boxes' : 'units'
+    stockPay.product = p
+    stockPay.stock = stock
+    stockPay.delta = delta
+    stockPay.amountPaid = Math.round(delta * unitCost)
+    stockPay.message = `Stock +${delta} ${unitWord} of ${p.name}.\nEnter what you paid for this stock-in.`
+    stockPay.open = true
+    return
+  }
+  patchStock(p, stock, null)
+}
+
+function cancelStockPay() {
+  stockPay.open = false
+  stockPay.product = null
+}
+
+function confirmStockPay() {
+  const p = stockPay.product
+  if (!p) {
+    cancelStockPay()
+    return
+  }
+  const stock = stockPay.stock
+  const paid = Math.max(0, Math.floor(Number(stockPay.amountPaid) || 0))
+  cancelStockPay()
+  patchStock(p, stock, paid)
 }
 
 function askRemove(p) {
@@ -378,16 +438,16 @@ onBeforeUnmount(() => {
         </div>
         <div class="form-field">
           <label>
-            {{ usesCasePack(form.unit) ? 'Pack price (₹)' : 'Default rate (₹)' }}
+            {{ usesCasePack(form.unit) ? 'Box price (₹)' : 'Default rate (₹)' }}
             <span class="req">*</span>
           </label>
           <input v-model.number="form.defaultRate" type="number" min="0" step="1" />
           <p v-if="usesCasePack(form.unit)" class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
-            Full pack price (what customers pay)
+            Full box price (what customers pay)
           </p>
         </div>
         <div v-if="usesCasePack(form.unit)" class="form-field">
-          <label>Bottles per pack <span class="req">*</span></label>
+          <label>Bottles per box <span class="req">*</span></label>
           <input
             v-model.number="form.caseQty"
             type="number"
@@ -396,7 +456,7 @@ onBeforeUnmount(() => {
             placeholder="e.g. 12 or 24"
           />
           <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
-            How many bottles/pouches in one pack
+            How many bottles/pouches in one box
           </p>
         </div>
         <div v-if="usesCasePack(form.unit)" class="form-field">
@@ -407,11 +467,18 @@ onBeforeUnmount(() => {
             disabled
           />
           <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
-            Calculated from pack price ÷ bottles per pack
+            Calculated from box price ÷ bottles per box
           </p>
         </div>
         <div class="form-field">
-          <label>{{ usesCasePack(form.unit) ? 'Stock (packs)' : 'Stock' }}</label>
+          <label>Buy price (₹)</label>
+          <input v-model.number="form.costRate" type="number" min="0" step="1" />
+          <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
+            What you pay per {{ usesCasePack(form.unit) ? 'box' : 'unit' }} · used for FIFO margin
+          </p>
+        </div>
+        <div class="form-field">
+          <label>{{ usesCasePack(form.unit) ? 'Stock (boxes)' : 'Stock' }}</label>
           <input v-model.number="form.stock" type="number" min="0" step="1" />
         </div>
         <div class="form-field">
@@ -482,16 +549,22 @@ onBeforeUnmount(() => {
 
         <h3>{{ p.name }}</h3>
         <p>{{ unitLabel(p.unit) }}</p>
-        <div class="rate">{{ inr(p.defaultRate) }}</div>
+        <div class="rate">
+          {{ inr(p.defaultRate) }}
+          <small v-if="caseQtyOf(p)"> / box</small>
+        </div>
         <p v-if="caseQtyOf(p)" class="product-pack-meta muted">
-          Pack of {{ caseQtyOf(p) }}
+          Box of {{ caseQtyOf(p) }}
           <template v-if="unitRateOf(p) != null">
             · {{ inr(unitRateOf(p)) }}/bottle
           </template>
         </p>
+        <p class="product-pack-meta muted">
+          Buy {{ inr(p.costRate) }}{{ caseQtyOf(p) ? ' / box' : '' }}
+        </p>
 
         <div class="product-stock-row">
-          <span>{{ caseQtyOf(p) ? 'Stock (packs)' : 'Stock' }}</span>
+          <span>{{ caseQtyOf(p) ? 'Stock (boxes)' : 'Stock' }}</span>
           <div class="product-stock-stepper">
             <button type="button" aria-label="Decrease stock" @click="bumpDraft(p, -1)">−</button>
             <input
@@ -560,6 +633,21 @@ onBeforeUnmount(() => {
       danger
       @confirm="confirmRemove"
       @cancel="confirmState.open = false"
+    />
+
+    <AppConfirmDialog
+      :open="stockPay.open"
+      title="Stock purchase"
+      :message="stockPay.message"
+      input-label="Amount paid (₹)"
+      input-type="number"
+      :input-min="0"
+      :input-step="1"
+      v-model:input-value="stockPay.amountPaid"
+      confirm-label="Save stock"
+      cancel-label="Cancel"
+      @confirm="confirmStockPay"
+      @cancel="cancelStockPay"
     />
   </div>
 </template>

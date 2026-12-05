@@ -57,10 +57,12 @@ public class AvatarStorageService {
     if (input == null || input.isBlank()) return null;
     String trimmed = input.trim();
     if (!trimmed.startsWith("data:")) {
-      if (trimmed.contains("..") || trimmed.contains("\\") || !SAFE_EXISTING.matcher(trimmed).matches()) {
+      // Seeded products use "assets/…" without a leading slash; normalize.
+      String path = trimmed.startsWith("/") ? trimmed : "/" + trimmed;
+      if (path.contains("..") || path.contains("\\") || !SAFE_EXISTING.matcher(path).matches()) {
         throw ApiException.badRequest("Invalid image path");
       }
-      return trimmed;
+      return path;
     }
     if (!folder.equals("avatars") && !folder.equals("products")) {
       throw ApiException.badRequest("Invalid upload folder");

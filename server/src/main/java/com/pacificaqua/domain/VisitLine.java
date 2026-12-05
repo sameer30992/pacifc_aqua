@@ -33,6 +33,10 @@ public class VisitLine {
   @Column(name = "line_amount", nullable = false, precision = 12, scale = 2)
   private BigDecimal lineAmount = BigDecimal.ZERO;
 
+  /** FIFO cost of goods for qty_diya at sale time. */
+  @Column(name = "cogs_snap", nullable = false, precision = 12, scale = 2)
+  private BigDecimal cogsSnap = BigDecimal.ZERO;
+
   public Long getId() { return id; }
   public Visit getVisit() { return visit; }
   public void setVisit(Visit visit) { this.visit = visit; }
@@ -48,4 +52,6 @@ public class VisitLine {
   public void setQtyMila(Integer qtyMila) { this.qtyMila = qtyMila; }
   public BigDecimal getLineAmount() { return lineAmount; }
   public void setLineAmount(BigDecimal lineAmount) { this.lineAmount = lineAmount; }
+  public BigDecimal getCogsSnap() { return cogsSnap; }
+  public void setCogsSnap(BigDecimal cogsSnap) { this.cogsSnap = cogsSnap; }
 }

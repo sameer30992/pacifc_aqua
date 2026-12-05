@@ -30,9 +30,13 @@ public class Product {
   @Column(name = "default_rate", nullable = false, precision = 12, scale = 2)
   private BigDecimal defaultRate = BigDecimal.ZERO;
 
-  /** Bottles/pouches per pack; null for jars / single units. */
+  /** Bottles/pouches per box; null for jars / single units. */
   @Column(name = "case_qty")
   private Integer caseQty;
+
+  /** What you pay per box / unit (FIFO buy price). */
+  @Column(name = "cost_rate", nullable = false, precision = 12, scale = 2)
+  private BigDecimal costRate = BigDecimal.ZERO;
 
   @Column(nullable = false)
   private Integer stock = 0;
@@ -68,6 +72,8 @@ public class Product {
   public void setDefaultRate(BigDecimal defaultRate) { this.defaultRate = defaultRate; }
   public Integer getCaseQty() { return caseQty; }
   public void setCaseQty(Integer caseQty) { this.caseQty = caseQty; }
+  public BigDecimal getCostRate() { return costRate; }
+  public void setCostRate(BigDecimal costRate) { this.costRate = costRate; }
   public Integer getStock() { return stock; }
   public void setStock(Integer stock) { this.stock = stock; }
   public EntityStatus getStatus() { return status; }

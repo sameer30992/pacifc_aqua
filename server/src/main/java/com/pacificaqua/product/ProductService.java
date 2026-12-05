@@ -2,26 +2,53 @@ package com.pacificaqua.product;
 
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.common.AvatarStorageService;
+import com.pacificaqua.common.MoneyLimits;
 import com.pacificaqua.domain.Product;
+import com.pacificaqua.domain.StockPurchase;
 import com.pacificaqua.domain.enums.EntityStatus;
+import com.pacificaqua.domain.enums.StockPurchaseSource;
 import com.pacificaqua.product.ProductDtos.ProductRequest;
 import com.pacificaqua.product.ProductDtos.ProductResponse;
+import com.pacificaqua.product.ProductDtos.PsSummaryResponse;
+import com.pacificaqua.product.ProductDtos.PurchaseResponse;
 import com.pacificaqua.repo.ProductRepository;
+import com.pacificaqua.repo.StockPurchaseRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Query;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProductService {
+  private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
+
   private final ProductRepository products;
+  private final StockPurchaseRepository stockPurchases;
+  private final FifoInventoryService fifo;
   private final AvatarStorageService images;
 
-  public ProductService(ProductRepository products, AvatarStorageService images) {
+  @PersistenceContext
+  private EntityManager em;
+
+  public ProductService(
+      ProductRepository products,
+      StockPurchaseRepository stockPurchases,
+      FifoInventoryService fifo,
+      AvatarStorageService images) {
     this.products = products;
+    this.stockPurchases = stockPurchases;
+    this.fifo = fifo;
     this.images = images;
   }
 
@@ -43,22 +70,33 @@ public class ProductService {
     p.setCode(code);
     apply(p, req);
     if (p.getStatus() == null) p.setStatus(EntityStatus.ACTIVE);
-    return toDto(products.save(p));
+    Product saved = products.save(p);
+    if (saved.getStock() != null && saved.getStock() > 0) {
+      fifo.recordPurchase(saved, saved.getStock(), null, "Initial stock");
+    }
+    return toDto(saved);
   }
 
   @Transactional
   public ProductResponse update(Long id, ProductRequest req) {
     Product p = products.findById(id).orElseThrow(() -> ApiException.notFound("Product not found"));
+    int oldStock = p.getStock() == null ? 0 : p.getStock();
     apply(p, req);
-    return toDto(products.save(p));
+    Product saved = products.save(p);
+    int newStock = saved.getStock() == null ? 0 : saved.getStock();
+    applyStockDelta(saved, oldStock, newStock, null);
+    return toDto(saved);
   }
 
   @Transactional
-  public ProductResponse setStock(Long id, int stock) {
+  public ProductResponse setStock(Long id, int stock, BigDecimal amountPaid) {
     if (stock < 0) throw ApiException.badRequest("Stock cannot be negative");
     Product p = products.findById(id).orElseThrow(() -> ApiException.notFound("Product not found"));
+    int oldStock = p.getStock() == null ? 0 : p.getStock();
     p.setStock(stock);
-    return toDto(products.save(p));
+    Product saved = products.save(p);
+    applyStockDelta(saved, oldStock, stock, amountPaid);
+    return toDto(saved);
   }
 
   @Transactional
@@ -66,6 +104,81 @@ public class ProductService {
     Product p = products.findById(id).orElseThrow(() -> ApiException.notFound("Product not found"));
     p.setStatus(EntityStatus.DEACTIVATED);
     products.save(p);
+  }
+
+  @Transactional(readOnly = true)
+  public List<PurchaseResponse> listPurchases(String from, String to, Long productId) {
+    InstantRange range = parseRange(from, to);
+    List<StockPurchase> rows =
+        stockPurchases.findPurchasesInRange(
+            range.from(), range.to(), productId, StockPurchaseSource.PURCHASE);
+    Map<Long, Product> byId = new HashMap<>();
+    for (StockPurchase sp : rows) {
+      byId.computeIfAbsent(sp.getProductId(), id -> products.findById(id).orElse(null));
+    }
+    return rows.stream()
+        .map(
+            sp -> {
+              Product p = byId.get(sp.getProductId());
+              return new PurchaseResponse(
+                  sp.getId(),
+                  sp.getProductId(),
+                  p != null ? p.getName() : "Product #" + sp.getProductId(),
+                  p != null ? p.getUnit() : null,
+                  p != null ? p.getCaseQty() : null,
+                  sp.getQty(),
+                  sp.getUnitCost(),
+                  sp.getAmountPaid(),
+                  sp.getPurchasedAt(),
+                  sp.getNote());
+            })
+        .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public PsSummaryResponse psSummary(String from, String to, Long productId) {
+    InstantRange range = parseRange(from, to);
+    List<StockPurchase> buys =
+        stockPurchases.findPurchasesInRange(
+            range.from(), range.to(), productId, StockPurchaseSource.PURCHASE);
+    int purchasedQty = buys.stream().mapToInt(StockPurchase::getQty).sum();
+    BigDecimal amountPaid =
+        buys.stream()
+            .map(StockPurchase::getAmountPaid)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+    String sql =
+        """
+        SELECT
+          COALESCE(SUM(vl.qty_diya), 0),
+          COALESCE(SUM(vl.line_amount), 0),
+          COALESCE(SUM(vl.cogs_snap), 0)
+        FROM visit_lines vl
+        INNER JOIN visits v ON v.id = vl.visit_id
+        WHERE v.status = 'ACTIVE'
+          AND v.visit_at >= :fromTs
+          AND v.visit_at < :toTs
+        """
+            + (productId != null ? " AND vl.product_id = :productId" : "");
+    Query q = em.createNativeQuery(sql);
+    q.setParameter("fromTs", java.sql.Timestamp.from(range.from()));
+    q.setParameter("toTs", java.sql.Timestamp.from(range.to()));
+    if (productId != null) q.setParameter("productId", productId);
+    Object[] row = (Object[]) q.getSingleResult();
+    int soldQty = ((Number) row[0]).intValue();
+    BigDecimal income = toMoney(row[1]);
+    BigDecimal cogs = toMoney(row[2]);
+    BigDecimal margin = income.subtract(cogs);
+    return new PsSummaryResponse(purchasedQty, amountPaid, soldQty, income, cogs, margin);
+  }
+
+  private void applyStockDelta(Product product, int oldStock, int newStock, BigDecimal amountPaid) {
+    int delta = newStock - oldStock;
+    if (delta > 0) {
+      fifo.recordPurchase(product, delta, amountPaid, "Stock increase");
+    } else if (delta < 0) {
+      fifo.consume(product.getId(), -delta);
+    }
   }
 
   private void apply(Product p, ProductRequest req) {
@@ -77,8 +190,15 @@ public class ProductService {
             ? req.category().trim()
             : categoryFromUnit(unit);
     p.setCategory(category);
+    MoneyLimits.requireInRange(req.defaultRate(), "Sell price");
     p.setDefaultRate(req.defaultRate());
     p.setCaseQty(normalizeCaseQty(req.caseQty()));
+    BigDecimal cost = req.costRate() == null ? BigDecimal.ZERO : req.costRate();
+    if (cost.compareTo(BigDecimal.ZERO) < 0) {
+      throw ApiException.badRequest("Buy price cannot be negative");
+    }
+    MoneyLimits.requireInRange(cost, "Buy price");
+    p.setCostRate(cost);
     if (req.stock() != null) p.setStock(req.stock());
     if (req.status() != null) p.setStatus(req.status());
     if (req.imagePath() != null) {
@@ -99,7 +219,7 @@ public class ProductService {
   private static Integer normalizeCaseQty(Integer caseQty) {
     if (caseQty == null || caseQty <= 1) return null;
     if (caseQty > 10_000) {
-      throw ApiException.badRequest("Pack quantity is too large");
+      throw ApiException.badRequest("Box quantity is too large");
     }
     return caseQty;
   }
@@ -120,8 +240,56 @@ public class ProductService {
         p.getDefaultRate(),
         p.getCaseQty(),
         unitRate(p),
+        p.getCostRate(),
         p.getStock(),
         p.getStatus(),
         p.getImagePath());
   }
+
+  private InstantRange parseRange(String from, String to) {
+    return new InstantRange(resolveRangeStart(from), resolveRangeEndExclusive(to));
+  }
+
+  private Instant resolveRangeStart(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return LocalDate.now(ZONE).withDayOfMonth(1).atStartOfDay(ZONE).toInstant();
+    }
+    String s = raw.trim();
+    if (s.length() == 10) {
+      return LocalDate.parse(s).atStartOfDay(ZONE).toInstant();
+    }
+    return parseInstant(s);
+  }
+
+  private Instant resolveRangeEndExclusive(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return LocalDate.now(ZONE).plusDays(1).atStartOfDay(ZONE).toInstant();
+    }
+    String s = raw.trim();
+    if (s.length() == 10) {
+      return LocalDate.parse(s).plusDays(1).atStartOfDay(ZONE).toInstant();
+    }
+    return parseInstant(s).plusMillis(1);
+  }
+
+  private Instant parseInstant(String raw) {
+    String s = raw.trim().replace(' ', '+');
+    try {
+      return Instant.parse(s);
+    } catch (Exception ignored) {
+      try {
+        return java.time.OffsetDateTime.parse(s).toInstant();
+      } catch (Exception ex) {
+        throw ApiException.badRequest("Invalid date range: " + raw);
+      }
+    }
+  }
+
+  private static BigDecimal toMoney(Object raw) {
+    if (raw == null) return BigDecimal.ZERO;
+    if (raw instanceof BigDecimal bd) return bd;
+    return new BigDecimal(raw.toString()).setScale(2, RoundingMode.HALF_UP);
+  }
+
+  private record InstantRange(Instant from, Instant to) {}
 }

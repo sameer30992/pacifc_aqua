@@ -1,5 +1,7 @@
 <script setup>
-defineProps({
+import { nextTick, ref, watch } from 'vue'
+
+const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, default: 'Confirm' },
   message: { type: String, default: '' },
@@ -8,14 +10,36 @@ defineProps({
   danger: { type: Boolean, default: false },
   /** Optional checkbox shown above actions (e.g. restore stock). */
   optionLabel: { type: String, default: '' },
+  /** Optional number/text field (e.g. amount paid). */
+  inputLabel: { type: String, default: '' },
+  inputType: { type: String, default: 'number' },
+  inputMin: { type: [Number, String], default: 0 },
+  inputStep: { type: [Number, String], default: 1 },
+  inputPlaceholder: { type: String, default: '' },
 })
 
 const optionChecked = defineModel('optionChecked', { type: Boolean, default: false })
+const inputValue = defineModel('inputValue', { type: [String, Number], default: '' })
 
 const emit = defineEmits(['confirm', 'cancel'])
+const inputEl = ref(null)
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (!open || !props.inputLabel) return
+    await nextTick()
+    inputEl.value?.focus?.()
+    inputEl.value?.select?.()
+  },
+)
 
 function messageLines(message) {
   return String(message || '').split('\n')
+}
+
+function onConfirm() {
+  emit('confirm')
 }
 </script>
 
@@ -48,6 +72,19 @@ function messageLines(message) {
           <input v-model="optionChecked" type="checkbox" />
           <span>{{ optionLabel }}</span>
         </label>
+        <label v-if="inputLabel" class="app-dialog-field">
+          <span>{{ inputLabel }}</span>
+          <input
+            ref="inputEl"
+            v-model="inputValue"
+            :type="inputType"
+            :min="inputMin"
+            :step="inputStep"
+            :placeholder="inputPlaceholder"
+            inputmode="decimal"
+            @keydown.enter.prevent="onConfirm"
+          />
+        </label>
         <div class="app-dialog-actions">
           <button type="button" class="btn btn-ghost" @click="emit('cancel')">
             {{ cancelLabel }}
@@ -56,7 +93,7 @@ function messageLines(message) {
             type="button"
             class="btn btn-primary"
             :class="{ 'app-dialog-danger': danger }"
-            @click="emit('confirm')"
+            @click="onConfirm"
           >
             {{ confirmLabel }}
           </button>

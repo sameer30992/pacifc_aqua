@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
@@ -25,6 +25,8 @@ const pageSizeOptions = [10, 25, 50, 100]
 const showForm = ref(false)
 const error = ref('')
 const photoPreview = ref('')
+const openMenuId = ref(null)
+const menuPos = ref({ top: 0, left: 0 })
 const confirmState = reactive({
   open: false,
   title: 'Confirm',
@@ -46,8 +48,20 @@ const form = reactive({
   avatarPath: '',
 })
 
-const myAssignable = computed(() => (canEditStaff(auth.role) ? assignableRoles(auth.role) : []))
+const resetForm = reactive({
+  open: false,
+  employee: null,
+  password: '',
+  confirm: '',
+})
+
+const myAssignable = computed(() => assignableRoles(auth.role))
 const showStaffActions = computed(() => canEditStaff(auth.role))
+
+const openMenuEmployee = computed(() => {
+  if (openMenuId.value == null) return null
+  return rows.value.find((e) => e.id === openMenuId.value) || null
+})
 
 const pagerLabel = computed(() => {
   if (loading.value) return 'Loading employees…'
@@ -114,7 +128,45 @@ function nextPage() {
   load()
 }
 
+function placeMenu(event) {
+  const btn = event?.currentTarget
+  if (!btn) return
+  const r = btn.getBoundingClientRect()
+  const panelW = 168
+  const panelH = 140
+  let left = r.right - panelW
+  if (left < 8) left = 8
+  if (left + panelW > window.innerWidth - 8) left = window.innerWidth - panelW - 8
+  let top = r.bottom + 6
+  if (top + panelH > window.innerHeight - 8) {
+    top = Math.max(8, r.top - panelH - 6)
+  }
+  menuPos.value = { top, left }
+}
+
+function toggleMenu(id, event) {
+  event?.stopPropagation()
+  if (openMenuId.value === id) {
+    openMenuId.value = null
+    return
+  }
+  placeMenu(event)
+  openMenuId.value = id
+}
+
+function closeMenus() {
+  openMenuId.value = null
+}
+
+function onDocPointer(e) {
+  if (!openMenuId.value) return
+  const t = e.target
+  if (t?.closest?.('.order-menu, .order-menu-panel')) return
+  closeMenus()
+}
+
 function openCreate() {
+  closeMenus()
   const defaultRole = myAssignable.value.includes('HELPER')
     ? 'HELPER'
     : myAssignable.value[0] || 'HELPER'
@@ -133,6 +185,7 @@ function openCreate() {
 }
 
 function openEdit(e) {
+  closeMenus()
   if (!canManageRole(auth.role, e.role)) {
     error.value = 'You cannot edit this account'
     return
@@ -182,6 +235,23 @@ function clearPhoto() {
 
 async function save() {
   error.value = ''
+  if (!form.name?.trim()) {
+    error.value = 'Enter name'
+    return
+  }
+  if (!/^\d{10}$/.test(String(form.phone || ''))) {
+    error.value = 'Enter a valid 10-digit phone'
+    return
+  }
+  if (!form.id) {
+    if (!form.password || form.password.length < 6) {
+      error.value = 'Password must be at least 6 characters'
+      return
+    }
+  } else if (form.password && form.password.length < 6) {
+    error.value = 'New password must be at least 6 characters'
+    return
+  }
   try {
     const payload = {
       name: form.name,
@@ -203,7 +273,51 @@ async function save() {
   }
 }
 
+function openResetPassword(e) {
+  closeMenus()
+  if (!canManageRole(auth.role, e.role)) {
+    error.value = 'You cannot reset password for this account'
+    return
+  }
+  resetForm.open = true
+  resetForm.employee = e
+  resetForm.password = ''
+  resetForm.confirm = ''
+  error.value = ''
+  showForm.value = false
+}
+
+function closeResetPassword() {
+  resetForm.open = false
+  resetForm.employee = null
+  resetForm.password = ''
+  resetForm.confirm = ''
+}
+
+async function submitResetPassword() {
+  error.value = ''
+  const e = resetForm.employee
+  if (!e) return
+  if (!resetForm.password || resetForm.password.length < 6) {
+    error.value = 'Password must be at least 6 characters'
+    return
+  }
+  if (resetForm.password !== resetForm.confirm) {
+    error.value = 'Passwords do not match'
+    return
+  }
+  try {
+    await http.post(`/employees/${e.id}/reset-password`, { password: resetForm.password })
+    closeResetPassword()
+    error.value = ''
+    await load()
+  } catch (err) {
+    error.value = apiErrorMessage(err, 'Password reset failed')
+  }
+}
+
 function askToggle(e) {
+  closeMenus()
   if (!canManageRole(auth.role, e.role)) {
     error.value = 'You cannot change status for this account'
     return
@@ -243,7 +357,17 @@ function label(role) {
 }
 
 watch(q, applySearch)
-onMounted(load)
+onMounted(() => {
+  load()
+  document.addEventListener('pointerdown', onDocPointer, true)
+  window.addEventListener('scroll', closeMenus, true)
+  window.addEventListener('resize', closeMenus)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointer, true)
+  window.removeEventListener('scroll', closeMenus, true)
+  window.removeEventListener('resize', closeMenus)
+})
 </script>
 
 <template>
@@ -316,12 +440,19 @@ onMounted(load)
           </select>
         </div>
         <div class="form-field">
-          <label>{{ form.id ? 'New password (optional)' : 'Password' }}</label>
+          <label>
+            {{ form.id ? 'New password (optional)' : 'Password' }}
+            <span v-if="!form.id" class="req">*</span>
+          </label>
           <input
             v-model="form.password"
             type="password"
-            :placeholder="form.id ? 'Leave blank to keep' : 'Set password'"
+            autocomplete="new-password"
+            :placeholder="form.id ? 'Leave blank to keep current' : 'Min 6 characters'"
           />
+          <p v-if="form.id" class="muted" style="margin: 0.35rem 0 0; font-size: 0.8rem">
+            Admin can set a new password here — current password is not required.
+          </p>
         </div>
       </div>
       <div class="profile-photo-field">
@@ -384,13 +515,18 @@ onMounted(load)
             <td>{{ label(e.role) }}</td>
             <td>{{ e.appAccess ? 'Yes' : 'No' }}</td>
             <td>{{ e.status }}</td>
-            <td>
-              <template v-if="showStaffActions && canManageRole(auth.role, e.role)">
-                <button type="button" class="btn btn-ghost btn-sm" @click="openEdit(e)">Edit</button>
-                <button type="button" class="btn btn-ghost btn-sm" @click="askToggle(e)">
-                  {{ e.status === 'ACTIVE' ? 'Deactivate' : 'Activate' }}
+            <td class="order-menu-cell">
+              <div v-if="showStaffActions && canManageRole(auth.role, e.role)" class="order-menu" @click.stop>
+                <button
+                  type="button"
+                  class="order-menu-btn"
+                  aria-label="Employee actions"
+                  :aria-expanded="openMenuId === e.id ? 'true' : 'false'"
+                  @click="toggleMenu(e.id, $event)"
+                >
+                  <span class="order-menu-dots" aria-hidden="true" />
                 </button>
-              </template>
+              </div>
               <span v-else-if="showStaffActions" class="muted">Protected</span>
             </td>
           </tr>
@@ -412,6 +548,76 @@ onMounted(load)
       @next="nextPage"
       @change-size="onPageSizeChange"
     />
+
+    <Teleport to="body">
+      <div
+        v-if="openMenuEmployee"
+        class="order-menu-panel order-menu-panel-float"
+        role="menu"
+        :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }"
+        @click.stop
+      >
+        <button type="button" role="menuitem" @click="openEdit(openMenuEmployee)">
+          <span class="omi omi-edit" aria-hidden="true" />
+          Edit
+        </button>
+        <button type="button" role="menuitem" @click="openResetPassword(openMenuEmployee)">
+          <span class="omi omi-key" aria-hidden="true" />
+          Reset password
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          :class="{ 'is-danger': openMenuEmployee.status === 'ACTIVE' }"
+          @click="askToggle(openMenuEmployee)"
+        >
+          <span
+            class="omi"
+            :class="openMenuEmployee.status === 'ACTIVE' ? 'omi-cancel' : 'omi-delivered'"
+            aria-hidden="true"
+          />
+          {{ openMenuEmployee.status === 'ACTIVE' ? 'Deactivate' : 'Activate' }}
+        </button>
+      </div>
+    </Teleport>
+
+    <div v-if="resetForm.open" class="admin-form form-panel new-order-form">
+      <div class="form-panel-head">
+        <h3>Reset password</h3>
+      </div>
+      <p class="muted" style="margin: 0 0 0.75rem">
+        Set a new password for
+        <strong>{{ resetForm.employee?.name || 'employee' }}</strong>
+        ({{ resetForm.employee?.phone }}). Current password is not required.
+      </p>
+      <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
+      <div class="form-grid two">
+        <div class="form-field">
+          <label>New password <span class="req">*</span></label>
+          <input
+            v-model="resetForm.password"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Min 6 characters"
+          />
+        </div>
+        <div class="form-field">
+          <label>Confirm password <span class="req">*</span></label>
+          <input
+            v-model="resetForm.confirm"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Repeat new password"
+          />
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" @click="closeResetPassword">Cancel</button>
+        <button type="button" class="btn btn-primary" @click="submitResetPassword">
+          Save new password
+        </button>
+      </div>
+    </div>
 
     <AppConfirmDialog
       :open="confirmState.open"

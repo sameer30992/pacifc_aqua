@@ -74,9 +74,12 @@ public class EmployeeService {
     if (req.email() != null && !req.email().isBlank() && users.existsByEmailIgnoreCase(req.email().trim())) {
       throw ApiException.conflict("Email already registered");
     }
+    String raw = req.password() == null ? "" : req.password().trim();
+    if (raw.length() < 6) {
+      throw ApiException.badRequest("Password must be at least 6 characters");
+    }
     User user = new User();
     apply(user, req);
-    String raw = (req.password() == null || req.password().isBlank()) ? "changeme123" : req.password();
     user.setPasswordHash(encoder.encode(raw));
     user.setStatus(UserStatus.ACTIVE);
     return toDto(users.save(user));
@@ -103,8 +106,26 @@ public class EmployeeService {
     }
     apply(user, req);
     if (req.password() != null && !req.password().isBlank()) {
-      user.setPasswordHash(encoder.encode(req.password()));
+      String raw = req.password().trim();
+      if (raw.length() < 6) {
+        throw ApiException.badRequest("Password must be at least 6 characters");
+      }
+      user.setPasswordHash(encoder.encode(raw));
     }
+    return toDto(users.save(user));
+  }
+
+  /** Admin/superadmin sets employee password without knowing the current one. */
+  @Transactional
+  public EmployeeResponse resetPassword(Long id, String newPassword) {
+    rbac.requireCanEditStaff();
+    User user = users.findById(id).orElseThrow(() -> ApiException.notFound("Employee not found"));
+    rbac.requireCanManageUser(id, user.getRole());
+    String raw = newPassword == null ? "" : newPassword.trim();
+    if (raw.length() < 6) {
+      throw ApiException.badRequest("Password must be at least 6 characters");
+    }
+    user.setPasswordHash(encoder.encode(raw));
     return toDto(users.save(user));
   }
 

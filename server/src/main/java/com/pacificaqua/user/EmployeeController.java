@@ -5,6 +5,7 @@ import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import com.pacificaqua.user.EmployeeDtos.EmployeeRequest;
 import com.pacificaqua.user.EmployeeDtos.EmployeeResponse;
+import com.pacificaqua.user.EmployeeDtos.ResetPasswordRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,14 @@ public class EmployeeController {
   @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public EmployeeResponse update(@PathVariable Long id, @Valid @RequestBody EmployeeRequest request) {
     return service.update(id, request);
+  }
+
+  /** Admin sets a new password — current password is not required. */
+  @PostMapping("/{id}/reset-password")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN')")
+  public EmployeeResponse resetPassword(
+      @PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request) {
+    return service.resetPassword(id, request.password());
   }
 
   @PostMapping("/{id}/deactivate")

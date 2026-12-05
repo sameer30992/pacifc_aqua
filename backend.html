@@ -199,7 +199,7 @@
             <div class="ledger-head">
               <div>
                 <h2 style="margin:0">P&amp;S · Purchase &amp; sales</h2>
-                <p class="muted" style="margin:0.25rem 0 0">Replaces Excel <code>P&amp;S</code> · Given / Empty back · collections</p>
+                <p class="muted" style="margin:0.25rem 0 0">Stock buys + visits · margin = income − FIFO cost of units sold</p>
               </div>
               <div class="row-actions">
                 <button type="button" class="btn btn-primary" onclick="openSaleEditor(null)">＋ New visit</button>
@@ -217,18 +217,115 @@
                 <option>Partial</option>
                 <option>Pending</option>
               </select>
-              <select aria-label="City">
-                <option>All areas</option>
-                <option>Raipur</option>
-                <option>Gudhiyari</option>
-                <option>Kota</option>
-              </select>
               <select aria-label="Helper">
                 <option>All helpers</option>
                 <option>Tikesh</option>
                 <option>Himanshu</option>
                 <option>Deepak Sharma</option>
               </select>
+              <select aria-label="Product filter">
+                <option>All products</option>
+                <option>20 Ltr Jar</option>
+                <option>1 Ltr (box)</option>
+                <option>500 ml (box)</option>
+              </select>
+            </div>
+
+            <div class="ps-margin-strip" aria-label="Purchase and margin summary">
+              <div class="ps-margin-kpi">
+                <span>Bought</span>
+                <strong>180</strong>
+                <small>boxes / units</small>
+              </div>
+              <div class="ps-margin-kpi">
+                <span>Paid</span>
+                <strong>₹12,600</strong>
+                <small>stock added</small>
+              </div>
+              <div class="ps-margin-kpi">
+                <span>Sold</span>
+                <strong>127</strong>
+                <small>given to customers</small>
+              </div>
+              <div class="ps-margin-kpi">
+                <span>Income</span>
+                <strong>₹5,070</strong>
+                <small>visit totals</small>
+              </div>
+              <div class="ps-margin-kpi">
+                <span>COGS</span>
+                <strong>₹3,720</strong>
+                <small>oldest stock first</small>
+              </div>
+              <div class="ps-margin-kpi is-margin">
+                <span>Margin</span>
+                <strong>₹1,350</strong>
+                <small>income − COGS</small>
+              </div>
+            </div>
+            <p class="ps-margin-hint muted">Example: bought 180 this period, sold 127 — margin uses cost of the 127 sold (FIFO), not the full ₹12,600 paid.</p>
+
+            <div class="ps-purchase-block">
+              <div class="ps-purchase-head">
+                <h3>Stock purchases</h3>
+                <p class="muted">New stock you added · visible even before sales</p>
+              </div>
+              <div class="ledger-table-wrap ps-purchase-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Product</th>
+                      <th>Qty</th>
+                      <th>Buy / unit</th>
+                      <th>Amount paid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span class="cell-stack"><strong>18 Nov 2026</strong><small>Stock in</small></span></td>
+                      <td>
+                        <span class="prod-cell" title="1 Ltr"><img src="assets/products/icon-bottle-1l.png" alt="" /><b>1 Ltr</b></span>
+                      </td>
+                      <td>40 boxes</td>
+                      <td>₹70</td>
+                      <td>₹2,800</td>
+                    </tr>
+                    <tr>
+                      <td><span class="cell-stack"><strong>15 Nov 2026</strong><small>Stock in</small></span></td>
+                      <td>
+                        <span class="prod-cell" title="500 ml"><img src="assets/products/icon-bottle-500ml.png" alt="" /><b>500 ml</b></span>
+                      </td>
+                      <td>60 boxes</td>
+                      <td>₹85</td>
+                      <td>₹5,100</td>
+                    </tr>
+                    <tr>
+                      <td><span class="cell-stack"><strong>12 Nov 2026</strong><small>Stock in</small></span></td>
+                      <td>
+                        <span class="prod-cell" title="20 L Jar"><img src="assets/products/icon-jar-20l.png" alt="" /><b>20 Ltr Jar</b></span>
+                      </td>
+                      <td>80 jars</td>
+                      <td>₹22</td>
+                      <td>₹1,760</td>
+                    </tr>
+                    <tr>
+                      <td><span class="cell-stack"><strong>10 Nov 2026</strong><small>Stock in</small></span></td>
+                      <td>
+                        <span class="prod-cell" title="Pouch"><img src="assets/products/icon-pouch.png" alt="" /><b>Pouch</b></span>
+                      </td>
+                      <td>50 boxes</td>
+                      <td>₹18</td>
+                      <td>₹900</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="ps-sales-head">
+              <h3>Sales visits</h3>
+              <p class="muted">Customer deliveries · Given / Empty back · collections</p>
             </div>
 
             <div class="ledger-table-wrap">
@@ -1046,20 +1143,37 @@
                   <p class="field-error" id="prodNameErr">Enter product name</p>
                 </div>
                 <div class="form-field">
-                  <label for="prodCategory">Category</label>
-                  <input id="prodCategory" type="text" placeholder="Jar / Bottle / Accessory" />
-                </div>
-                <div class="form-field">
-                  <label for="prodUnit">Unit</label>
-                  <input id="prodUnit" type="text" placeholder="jar" />
+                  <label for="prodUnit">Unit <span class="req" aria-hidden="true">*</span></label>
+                  <select id="prodUnit" onchange="onProdUnitChange()">
+                    <option value="jar">Jar · returnable · empties</option>
+                    <option value="bottle">Bottle · sold by box</option>
+                    <option value="pouch">Pouch · sold by box</option>
+                    <option value="pcs">Pcs · accessory / other</option>
+                  </select>
                 </div>
                 <div class="form-field" id="prodRateField">
-                  <label for="prodRate">Default rate (₹) <span class="req" aria-hidden="true">*</span></label>
-                  <input id="prodRate" type="number" min="0" value="40" inputmode="numeric" aria-required="true" aria-describedby="prodRateErr" oninput="clearFieldError('prodRate')" onblur="validateProductField('prodRate')" />
+                  <label for="prodRate"><span id="prodRateLabel">Default rate (₹)</span> <span class="req" aria-hidden="true">*</span></label>
+                  <input id="prodRate" type="number" min="0" value="40" inputmode="numeric" aria-required="true" aria-describedby="prodRateErr" oninput="clearFieldError('prodRate'); refreshProdUnitRate()" onblur="validateProductField('prodRate')" />
                   <p class="field-error" id="prodRateErr">Enter a valid rate</p>
+                  <p class="muted" id="prodRateHint" hidden style="margin:0.35rem 0 0;font-size:0.72rem">Full box price (what customers pay)</p>
+                </div>
+                <div class="form-field" id="prodCaseField" hidden style="display:none">
+                  <label for="prodCaseQty">Bottles per box <span class="req" aria-hidden="true">*</span></label>
+                  <input id="prodCaseQty" type="number" min="2" value="12" inputmode="numeric" oninput="refreshProdUnitRate()" />
+                  <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">How many bottles/pouches in one box</p>
+                </div>
+                <div class="form-field" id="prodUnitRateField" hidden style="display:none">
+                  <label for="prodUnitRate">Per bottle (₹)</label>
+                  <input id="prodUnitRate" type="text" value="—" disabled />
+                  <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">Calculated from box price ÷ bottles per box</p>
                 </div>
                 <div class="form-field">
-                  <label for="prodStock">Stock</label>
+                  <label for="prodCost">Buy price (₹)</label>
+                  <input id="prodCost" type="number" min="0" value="0" inputmode="numeric" />
+                  <p class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">What you pay per box / unit · used for FIFO margin</p>
+                </div>
+                <div class="form-field">
+                  <label for="prodStock"><span id="prodStockLabel">Stock</span></label>
                   <input id="prodStock" type="number" min="0" value="0" inputmode="numeric" />
                 </div>
                 <div class="form-field">
@@ -3820,15 +3934,64 @@
     ];
 
     let productCatalog = [
-      { id: "jar", name: "20 Ltr Jar", category: "Jar", unit: "jar", rate: 40, stock: 1240, status: "active", icon: "assets/products/icon-jar-20l.png" },
-      { id: "ch", name: "Chilled Jar", category: "Chilled", unit: "jar", rate: 50, stock: 860, status: "active", icon: "assets/products/icon-jar-chilled.png" },
-      { id: "pouch", name: "Pouch", category: "Pouch", unit: "pouch", rate: 35, stock: 420, status: "active", icon: "assets/products/icon-pouch.png" },
-      { id: "l2", name: "2 Ltr", category: "Bottle", unit: "bottle", rate: 50, stock: 95, status: "active", icon: "assets/products/icon-bottle-2l.png" },
-      { id: "l1", name: "1 Ltr", category: "Bottle", unit: "bottle", rate: 90, stock: 180, status: "active", icon: "assets/products/icon-bottle-1l.png" },
-      { id: "ml500", name: "500 ml", category: "Bottle", unit: "bottle", rate: 120, stock: 210, status: "active", icon: "assets/products/icon-bottle-500ml.png" },
-      { id: "ml250", name: "250 ml", category: "Bottle", unit: "bottle", rate: 120, stock: 260, status: "active", icon: "assets/products/icon-bottle-250ml.png" },
-      { id: "disp", name: "Dispenser", category: "Accessory", unit: "pcs", rate: 0, stock: 45, status: "active", icon: "assets/products/icon-dispenser.png" },
+      { id: "jar", name: "20 Ltr Jar", unit: "jar", rate: 40, cost: 22, caseQty: null, stock: 1240, status: "active", icon: "assets/products/icon-jar-20l.png" },
+      { id: "ch", name: "Chilled Jar", unit: "jar", rate: 50, cost: 28, caseQty: null, stock: 860, status: "active", icon: "assets/products/icon-jar-chilled.png" },
+      { id: "pouch", name: "Pouch", unit: "pouch", rate: 35, cost: 18, caseQty: 50, stock: 420, status: "active", icon: "assets/products/icon-pouch.png" },
+      { id: "l2", name: "2 Ltr", unit: "bottle", rate: 50, cost: 32, caseQty: 9, stock: 95, status: "active", icon: "assets/products/icon-bottle-2l.png" },
+      { id: "l1", name: "1 Ltr", unit: "bottle", rate: 90, cost: 70, caseQty: 12, stock: 180, status: "active", icon: "assets/products/icon-bottle-1l.png" },
+      { id: "ml500", name: "500 ml", unit: "bottle", rate: 120, cost: 85, caseQty: 24, stock: 210, status: "active", icon: "assets/products/icon-bottle-500ml.png" },
+      { id: "ml250", name: "250 ml", unit: "bottle", rate: 120, cost: 80, caseQty: 24, stock: 260, status: "active", icon: "assets/products/icon-bottle-250ml.png" },
+      { id: "disp", name: "Dispenser", unit: "pcs", rate: 0, cost: 0, caseQty: null, stock: 45, status: "active", icon: "assets/products/icon-dispenser.png" },
     ];
+
+    function usesProductBox(unit) {
+      const u = String(unit || "").trim().toLowerCase();
+      return u === "bottle" || u === "pouch";
+    }
+
+    function unitLabelOf(unit) {
+      const map = { jar: "Jar", bottle: "Bottle", pouch: "Pouch", pcs: "Pcs" };
+      return map[String(unit || "").toLowerCase()] || unit || "—";
+    }
+
+    function onProdUnitChange() {
+      const unit = document.getElementById("prodUnit")?.value || "jar";
+      const boxed = usesProductBox(unit);
+      const caseField = document.getElementById("prodCaseField");
+      const unitRateField = document.getElementById("prodUnitRateField");
+      const rateLabel = document.getElementById("prodRateLabel");
+      const rateHint = document.getElementById("prodRateHint");
+      const stockLabel = document.getElementById("prodStockLabel");
+      if (caseField) {
+        caseField.hidden = !boxed;
+        caseField.style.display = boxed ? "" : "none";
+      }
+      if (unitRateField) {
+        unitRateField.hidden = !boxed;
+        unitRateField.style.display = boxed ? "" : "none";
+      }
+      if (rateLabel) rateLabel.textContent = boxed ? "Box price (₹)" : "Default rate (₹)";
+      if (rateHint) rateHint.hidden = !boxed;
+      if (stockLabel) stockLabel.textContent = boxed ? "Stock (boxes)" : "Stock";
+      refreshProdUnitRate();
+    }
+
+    function refreshProdUnitRate() {
+      const boxed = usesProductBox(document.getElementById("prodUnit")?.value);
+      const out = document.getElementById("prodUnitRate");
+      if (!out) return;
+      if (!boxed) {
+        out.value = "—";
+        return;
+      }
+      const rate = Number(document.getElementById("prodRate")?.value);
+      const qty = Number(document.getElementById("prodCaseQty")?.value);
+      if (!Number.isFinite(rate) || !Number.isFinite(qty) || qty <= 1) {
+        out.value = "—";
+        return;
+      }
+      out.value = String(Math.round((rate / qty) * 100) / 100);
+    }
 
     let editingProductId = null;
     let selectedProductIcon = PRODUCT_IMAGE_OPTIONS[0];
@@ -3887,10 +4050,12 @@
               </div>
             </div>
             <h3>${p.name}</h3>
-            <p>${p.category} · ${p.unit}</p>
-            <div class="rate">₹${Number(p.rate).toLocaleString("en-IN")}</div>
+            <p>${unitLabelOf(p.unit)}</p>
+            <div class="rate">₹${Number(p.rate).toLocaleString("en-IN")}${usesProductBox(p.unit) ? "<small> / box</small>" : ""}</div>
+            ${p.caseQty ? `<p class="product-box-meta muted">Box of ${p.caseQty}${p.rate && p.caseQty ? ` · ₹${Math.round((p.rate / p.caseQty) * 100) / 100}/bottle` : ""}</p>` : ""}
+            <p class="product-buy-meta muted">Buy ₹${Number(p.cost || 0).toLocaleString("en-IN")}${usesProductBox(p.unit) ? " / box" : ""}</p>
             <div class="product-stock-row">
-              <span class="muted">Stock</span>
+              <span class="muted">${usesProductBox(p.unit) ? "Stock (boxes)" : "Stock"}</span>
               <div class="stepper product-stock-stepper">
                 <button type="button" onclick="adjustProductStock('${p.id}',-1)" aria-label="Decrease stock">−</button>
                 <strong id="prodStockVal-${p.id}">${Number(draft).toLocaleString("en-IN")}</strong>
@@ -3926,6 +4091,19 @@
         syncProductStockSubmit(id);
         return;
       }
+      const delta = draft - saved;
+      let paidNote = "";
+      if (delta > 0) {
+        const unitCost = Math.max(0, Number(p.cost) || 0);
+        const suggested = delta * unitCost;
+        const paidRaw = window.prompt(
+          `Stock +${delta} ${usesProductBox(p.unit) ? "boxes" : "units"} of ${p.name}.\nAmount paid (₹)?`,
+          String(suggested)
+        );
+        if (paidRaw == null) return;
+        const paid = Math.max(0, parseInt(paidRaw, 10) || 0);
+        paidNote = `\nPurchase recorded · paid ₹${paid.toLocaleString("en-IN")} (FIFO layer).`;
+      }
       p.stock = draft;
       delete productStockDrafts[id];
       const el = document.getElementById("prodStockVal-" + id);
@@ -3937,7 +4115,7 @@
       }
       await showAppAlert({
         title: "Stock updated",
-        message: `${p.name} stock set to ${Number(p.stock).toLocaleString("en-IN")}.`,
+        message: `${p.name} stock set to ${Number(p.stock).toLocaleString("en-IN")}.${paidNote}`,
         icon: "is-success",
       });
     }
@@ -3969,15 +4147,17 @@
       if (title) title.textContent = p ? "Edit product" : "Add product";
       if (removeBtn) removeBtn.hidden = !p;
       document.getElementById("prodName").value = p ? p.name : "";
-      document.getElementById("prodCategory").value = p ? p.category : "";
       document.getElementById("prodUnit").value = p ? p.unit : "jar";
       document.getElementById("prodRate").value = p ? String(p.rate) : "40";
+      document.getElementById("prodCaseQty").value = p && p.caseQty ? String(p.caseQty) : "12";
+      document.getElementById("prodCost").value = p ? String(p.cost || 0) : "0";
       document.getElementById("prodStock").value = p ? String(getProductDraftStock(p)) : "0";
       document.getElementById("prodStatus").value = p ? p.status : "active";
       selectedProductIcon = p ? p.icon : PRODUCT_IMAGE_OPTIONS[0];
       const fileInput = document.getElementById("prodImageFile");
       if (fileInput) fileInput.value = "";
       clearFormErrors("productForm");
+      onProdUnitChange();
       updateProductImagePreview();
       form.hidden = false;
       form.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4006,16 +4186,22 @@
         return;
       }
       const name = (document.getElementById("prodName")?.value || "").trim();
-      const category = (document.getElementById("prodCategory")?.value || "").trim() || "General";
       const unit = (document.getElementById("prodUnit")?.value || "").trim() || "pcs";
       const rate = Math.max(0, parseInt(document.getElementById("prodRate")?.value || "0", 10) || 0);
+      const cost = Math.max(0, parseInt(document.getElementById("prodCost")?.value || "0", 10) || 0);
+      const caseRaw = Math.max(0, parseInt(document.getElementById("prodCaseQty")?.value || "0", 10) || 0);
+      const caseQty = usesProductBox(unit) && caseRaw > 1 ? caseRaw : null;
+      if (usesProductBox(unit) && !caseQty) {
+        showFormBanner("productForm", "Enter bottles / pouches per box (e.g. 12, 24).");
+        return;
+      }
       const stock = Math.max(0, parseInt(document.getElementById("prodStock")?.value || "0", 10) || 0);
       const status = document.getElementById("prodStatus")?.value || "active";
       const icon = selectedProductIcon || PRODUCT_IMAGE_OPTIONS[0];
       if (editingProductId) {
         const p = productCatalog.find((x) => x.id === editingProductId);
         if (!p) return;
-        Object.assign(p, { name, category, unit, rate, stock, status, icon });
+        Object.assign(p, { name, unit, rate, cost, caseQty, stock, status, icon });
         delete productStockDrafts[editingProductId];
         closeProductForm();
         renderProductCatalog();
@@ -4025,16 +4211,23 @@
       productCatalog.unshift({
         id: "p" + Date.now().toString(36),
         name,
-        category,
         unit,
         rate,
+        cost,
+        caseQty,
         stock,
         status,
         icon,
       });
       closeProductForm();
       renderProductCatalog();
-      await showAppAlert({ title: "Product added", message: name + " is in the catalog.", icon: "is-success" });
+      await showAppAlert({
+        title: "Product added",
+        message: stock > 0
+          ? `${name} added · ${stock} in stock recorded as a purchase layer for FIFO margin.`
+          : name + " is in the catalog.",
+        icon: "is-success",
+      });
     }
 
     async function confirmRemoveProduct(id) {

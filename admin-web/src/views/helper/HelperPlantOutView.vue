@@ -21,6 +21,21 @@ const draftIds = reactive({})
 const selectedLines = computed(() => Object.values(selected))
 const draftCount = computed(() => Object.keys(draftIds).filter((id) => draftIds[id]).length)
 
+const loadableProducts = computed(() =>
+  (products.value || []).filter((p) => stockOf(p) > 0),
+)
+
+function stockOf(p) {
+  if (p == null) return 0
+  if (typeof p === 'object' && 'stock' in p) return Math.max(0, Number(p.stock) || 0)
+  const found = products.value.find((x) => Number(x.id) === Number(p))
+  return Math.max(0, Number(found?.stock) || 0)
+}
+
+function maxFor(productId) {
+  return stockOf(productId)
+}
+
 onMounted(async () => {
   const { data } = await http.get('/products', { params: { activeOnly: true } })
   products.value = (data || []).filter((p) => p.status !== 'INACTIVE')
@@ -39,6 +54,7 @@ function closePicker() {
 }
 
 function toggleDraft(p) {
+  if (stockOf(p) <= 0) return
   if (draftIds[p.id]) delete draftIds[p.id]
   else draftIds[p.id] = true
 }
@@ -55,11 +71,13 @@ function confirmPicker() {
   products.value.forEach((p) => {
     if (!keep.has(String(p.id))) return
     if (selected[p.id]) return
+    const left = stockOf(p)
+    if (left <= 0) return
     selected[p.id] = {
       productId: p.id,
       name: p.name,
       imagePath: p.imagePath,
-      qty: 1,
+      qty: Math.min(1, left),
     }
   })
   showPicker.value = false
@@ -71,7 +89,14 @@ function removeLine(id) {
 
 function adjust(id, d) {
   if (!selected[id]) return
-  selected[id].qty = Math.max(0, (selected[id].qty || 0) + d)
+  const max = maxFor(id)
+  const next = Math.max(0, Math.min(max, (selected[id].qty || 0) + d))
+  selected[id].qty = next
+  if (d > 0 && next >= max && max <= 0) {
+    error.value = t('outOfPlantStock') || 'Out of stock at plant'
+  } else if (d > 0 && next === max) {
+    error.value = ''
+  }
 }
 
 async function confirmLoad() {
@@ -80,6 +105,16 @@ async function confirmLoad() {
   if (!lines.length) {
     error.value = 'Add at least one product qty'
     return
+  }
+  for (const line of lines) {
+    const left = maxFor(line.productId)
+    if (line.qty > left) {
+      error.value =
+        left <= 0
+          ? `${line.name} is out of stock at plant`
+          : `Only ${left} ${line.name} in plant stock`
+      return
+    }
   }
   saving.value = true
   try {
@@ -109,12 +144,21 @@ async function confirmLoad() {
           <span class="dm-prod-media">
             <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
           </span>
-          <span class="dm-prod-name"><strong>{{ line.name }}</strong></span>
+          <span class="dm-prod-name">
+            <strong>{{ line.name }}</strong>
+            <small class="muted">{{ t('plantStock') || 'Plant' }} {{ maxFor(line.productId) }}</small>
+          </span>
         </div>
         <div class="stepper">
           <button type="button" @click="adjust(line.productId, -1)">−</button>
           <strong class="stepper-val">{{ line.qty }}</strong>
-          <button type="button" @click="adjust(line.productId, 1)">+</button>
+          <button
+            type="button"
+            :disabled="line.qty >= maxFor(line.productId)"
+            @click="adjust(line.productId, 1)"
+          >
+            +
+          </button>
         </div>
         <button
           type="button"
@@ -139,9 +183,17 @@ async function confirmLoad() {
       <p v-if="!selectedLines.length" class="muted" style="text-align: center; padding: 0.75rem 0 0.25rem">
         No products yet
       </p>
-      <button type="button" class="btn btn-ghost btn-sm add-prod-btn" @click="openPicker">
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm add-prod-btn"
+        :disabled="!loadableProducts.length"
+        @click="openPicker"
+      >
         + Add Products
       </button>
+      <p v-if="!loadableProducts.length" class="muted" style="margin: 0.45rem 0 0; font-size: 0.72rem">
+        {{ t('noPlantStock') || 'No products with plant stock to load' }}
+      </p>
     </div>
 
     <div class="form-field" style="margin-top: 0.75rem">
@@ -169,11 +221,16 @@ async function confirmLoad() {
             :key="p.id"
             type="button"
             class="field-pick"
-            :class="{ 'is-selected': !!draftIds[p.id] }"
+            :class="{
+              'is-selected': !!draftIds[p.id],
+              'is-oos': stockOf(p) <= 0,
+            }"
+            :disabled="stockOf(p) <= 0"
             @click="toggleDraft(p)"
           >
             <img :src="productIcon(p)" alt="" />
             <strong>{{ p.name }}</strong>
+            <small>{{ stockOf(p) > 0 ? `${stockOf(p)} at plant` : (t('outOfPlantStock') || 'Out of stock') }}</small>
           </button>
         </div>
         <div class="prod-picker-actions">

@@ -122,18 +122,48 @@ public class PlantService {
     trip.setStartedAt(req.startedAt() != null ? req.startedAt() : Instant.now());
     trip.setStatus(PlantTripStatus.LOADED);
     trip.setNotes(req.notes());
+    if (req.lines() == null || req.lines().isEmpty()) {
+      throw ApiException.badRequest("Add at least one product to load");
+    }
+    // Sum lifts per product so duplicate lines can't bypass stock.
+    java.util.Map<Long, Integer> liftByProduct = new java.util.HashMap<>();
     for (TripLineRequest lineReq : req.lines()) {
+      int qty = lineReq.qtyLifted() == null ? 0 : lineReq.qtyLifted();
+      if (qty < 0) throw ApiException.badRequest("Load qty cannot be negative");
+      if (qty == 0) continue;
+      liftByProduct.merge(lineReq.productId(), qty, Integer::sum);
+    }
+    if (liftByProduct.isEmpty()) {
+      throw ApiException.badRequest("Add at least one product qty");
+    }
+    for (var entry : liftByProduct.entrySet()) {
+      Product product =
+          products
+              .findById(entry.getKey())
+              .orElseThrow(() -> ApiException.notFound("Product not found"));
+      int need = entry.getValue();
+      int left = product.getStock() == null ? 0 : Math.max(0, product.getStock());
+      if (need > left) {
+        throw ApiException.badRequest(
+            left <= 0
+                ? product.getName() + " is out of stock at plant"
+                : "Only " + left + " " + product.getName() + " in plant stock");
+      }
+    }
+    for (TripLineRequest lineReq : req.lines()) {
+      int qty = lineReq.qtyLifted() == null ? 0 : lineReq.qtyLifted();
+      if (qty <= 0) continue;
       Product product = products.findById(lineReq.productId())
           .orElseThrow(() -> ApiException.notFound("Product not found"));
       PlantTripLine line = new PlantTripLine();
       line.setProductId(product.getId());
-      line.setQtyLifted(lineReq.qtyLifted());
+      line.setQtyLifted(qty);
       line.setQtyDelivered(lineReq.qtyDelivered() == null ? 0 : lineReq.qtyDelivered());
       line.setQtyReturnedFull(lineReq.qtyReturnedFull() == null ? 0 : lineReq.qtyReturnedFull());
       line.setQtyEmpties(lineReq.qtyEmpties() == null ? 0 : lineReq.qtyEmpties());
       line.setVarianceNote(lineReq.varianceNote());
       trip.addLine(line);
-      product.setStock(Math.max(0, product.getStock() - lineReq.qtyLifted()));
+      product.setStock(Math.max(0, product.getStock() - qty));
     }
     return toDto(trips.save(trip));
   }

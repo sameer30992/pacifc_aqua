@@ -66,8 +66,34 @@ const advanceCredit = computed(() => {
   return Math.max(0, paid - owed)
 })
 
+function stockOf(p) {
+  return Math.max(0, Number(p?.stock) || 0)
+}
+
+/** Jars with 0 stock can still be added for empty returns only. */
+function canPickProduct(p) {
+  if (!p) return false
+  if ((lines.value || []).some((l) => Number(l.productId) === Number(p.id))) return false
+  if (stockOf(p) > 0) return true
+  return productAllowsEmpty(p)
+}
+
+function pickerStockLabel(p) {
+  const left = stockOf(p)
+  if (left > 0) return `${left} in stock`
+  if (productAllowsEmpty(p)) return '0 stock · empty OK'
+  return 'Out of stock'
+}
+
 const availableProducts = computed(() =>
-  catalogProducts.value.filter((p) => !(lines.value || []).some((l) => l.productId === p.id)),
+  catalogProducts.value.filter((p) => canPickProduct(p)),
+)
+
+const pickableCatalog = computed(() =>
+  catalogProducts.value.filter(
+    (p) =>
+      canPickProduct(p) || (lines.value || []).some((l) => Number(l.productId) === Number(p.id)),
+  ),
 )
 
 const showProductsHeader = computed(
@@ -101,12 +127,21 @@ function allowsEmpty(line) {
   return productAllowsEmpty(productById(line.productId))
 }
 
+function maxGivenFor(line) {
+  return stockOf(productById(line.productId))
+}
+
 function stepQty(line, field, delta) {
   if (field === 'qtyMila' && !allowsEmpty(line)) {
     line.qtyMila = 0
     return
   }
-  line[field] = Math.max(0, (Number(line[field]) || 0) + delta)
+  const next = Math.max(0, (Number(line[field]) || 0) + delta)
+  if (field === 'qtyDiya') {
+    line.qtyDiya = Math.min(next, maxGivenFor(line))
+    return
+  }
+  line[field] = next
 }
 
 function removeLine(uid) {
@@ -139,19 +174,22 @@ function openPicker() {
 
 /** Tap a product to add it immediately (avoids hidden “Add selected” below the fold). */
 function togglePick(id) {
-  if ((lines.value || []).some((l) => l.productId === id)) return
+  const p = productById(id)
+  if (!canPickProduct(p)) return
+  const left = stockOf(p)
+  const emptyOk = productAllowsEmpty(p)
   lines.value = [
     ...(lines.value || []),
     {
       uid: `ve${++lineUid}`,
       productId: id,
-      qtyDiya: 1,
-      qtyMila: 0,
+      qtyDiya: left > 0 ? 1 : 0,
+      qtyMila: left > 0 ? 0 : emptyOk ? 1 : 0,
     },
   ]
   // Non-jar products never carry empty qty
   const added = lines.value[lines.value.length - 1]
-  if (!productAllowsEmpty(productById(id))) added.qtyMila = 0
+  if (!emptyOk) added.qtyMila = 0
   pickSelected.value = new Set(pickSelected.value).add(id)
   if (!availableProducts.value.length) {
     showPicker.value = false
@@ -325,6 +363,9 @@ watch(
             <p v-if="!lines.length && !catalogProducts.length" class="add-bill-empty">
               No products in catalog
             </p>
+            <p v-else-if="!lines.length && !availableProducts.length" class="add-bill-empty">
+              No products in stock to add
+            </p>
 
             <button
               v-if="availableProducts.length && !showPicker"
@@ -335,22 +376,23 @@ watch(
               {{ addProductLabel }}
             </button>
 
-            <div v-if="showPicker && catalogProducts.length" class="prod-picker">
+            <div v-if="showPicker && pickableCatalog.length" class="prod-picker">
               <div class="prod-picker-head">
                 <p class="prod-picker-label">Tap to add products</p>
                 <span class="prod-picker-count">{{ lines.length }} on bill</span>
               </div>
               <div class="prod-picker-grid">
                 <button
-                  v-for="p in catalogProducts"
+                  v-for="p in pickableCatalog"
                   :key="p.id"
                   type="button"
                   class="prod-pick"
                   :class="{
                     'is-selected': pickSelected.has(p.id),
                     'is-used': lines.some((l) => l.productId === p.id),
+                    'is-oos': stockOf(p) <= 0,
                   }"
-                  :disabled="lines.some((l) => l.productId === p.id)"
+                  :disabled="!canPickProduct(p)"
                   @click="togglePick(p.id)"
                 >
                   <span class="prod-pick-check" aria-hidden="true">
@@ -368,6 +410,7 @@ watch(
                   <img class="mobile-prod-icon" :src="productIcon(p)" alt="" />
                   <strong>{{ p.name }}</strong>
                   <span>₹{{ p.defaultRate }}</span>
+                  <small class="prod-pick-stock">{{ pickerStockLabel(p) }}</small>
                 </button>
               </div>
               <div class="prod-picker-actions">

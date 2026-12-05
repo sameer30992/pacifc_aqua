@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { ROLE_LABELS } from '@/utils/rbac'
@@ -30,12 +30,14 @@ const emit = defineEmits(['open-detail'])
 
 const router = useRouter()
 const rootEl = ref(null)
+const cardEl = ref(null)
 const open = ref(false)
 const pinned = ref(false)
 const cardStyle = ref({ top: '0px', left: '0px' })
 const instanceId = `pa-person-${Math.random().toString(36).slice(2, 9)}`
 let showTimer = null
 let hideTimer = null
+let placeRaf = 0
 
 const hasDetails = computed(() => {
   if (props.disabled) return false
@@ -92,19 +94,44 @@ function placeCard() {
   if (!el) return
   const r = el.getBoundingClientRect()
   const cardW = Math.min(360, window.innerWidth - 16)
-  const estH = 300
+  // Prefer measured height; fall back to a tight estimate so we don't flip too early.
+  const measured = cardEl.value?.getBoundingClientRect?.().height
+  const cardH = measured && measured > 0 ? measured : 168
+  const gap = 8
+  const pad = 8
+
   let left = r.left
-  let top = r.bottom + 10
-  if (left + cardW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - cardW - 8)
-  if (left < 8) left = 8
-  if (top + estH > window.innerHeight - 8) {
-    top = Math.max(8, r.top - estH - 10)
+  if (left + cardW > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - cardW - pad)
+  if (left < pad) left = pad
+
+  const spaceBelow = window.innerHeight - r.bottom - pad
+  const spaceAbove = r.top - pad
+  let top
+  if (spaceBelow >= cardH + gap || spaceBelow >= spaceAbove) {
+    top = r.bottom + gap
+    if (top + cardH > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - cardH - pad)
+    }
+  } else {
+    // Sit just above the avatar (bottom of card near avatar top).
+    top = r.top - cardH - gap
+    if (top < pad) top = pad
   }
+
   cardStyle.value = {
     top: `${Math.round(top)}px`,
     left: `${Math.round(left)}px`,
     width: `${cardW}px`,
   }
+}
+
+function schedulePlace() {
+  cancelAnimationFrame(placeRaf)
+  placeRaf = requestAnimationFrame(() => {
+    placeCard()
+    // Second pass after layout/fonts settle so measured height is accurate.
+    placeRaf = requestAnimationFrame(() => placeCard())
+  })
 }
 
 function showCard({ pin = false } = {}) {
@@ -113,6 +140,7 @@ function showCard({ pin = false } = {}) {
   placeCard()
   open.value = true
   if (pin) pinned.value = true
+  nextTick(() => schedulePlace())
   window.dispatchEvent(
     new CustomEvent('pa-person-card-open', { detail: { id: instanceId } }),
   )
@@ -192,7 +220,7 @@ function onKey(ev) {
 }
 
 function onScrollOrResize() {
-  if (open.value) placeCard()
+  if (open.value) schedulePlace()
 }
 
 onMounted(() => {
@@ -205,6 +233,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimers()
+  cancelAnimationFrame(placeRaf)
   window.removeEventListener('pa-person-card-open', onGlobalOpen)
   document.removeEventListener('pointerdown', onDocPointer, true)
   window.removeEventListener('keydown', onKey)
@@ -215,7 +244,7 @@ onBeforeUnmount(() => {
 watch(
   () => [props.name, props.photo, props.phone, props.address, props.balance],
   () => {
-    if (open.value) placeCard()
+    if (open.value) schedulePlace()
   },
 )
 </script>
@@ -234,6 +263,7 @@ watch(
     <Teleport to="body">
       <div
         v-if="open"
+        ref="cardEl"
         class="person-hover-card"
         :data-person-card="instanceId"
         :style="cardStyle"
