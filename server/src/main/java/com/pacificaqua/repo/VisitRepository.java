@@ -57,6 +57,15 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
   List<Visit> findByCustomerIdAndStatusOrderByVisitAtAsc(Long customerId, VisitStatus status);
 
   @Query("""
+      select distinct v.customerId from Visit v
+      where v.rollingId = :rollingId
+        and v.visitAt >= :from and v.visitAt < :to
+        and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+      """)
+  List<Long> findVisitedCustomerIdsForRolling(
+      @Param("rollingId") Long rollingId, @Param("from") Instant from, @Param("to") Instant to);
+
+  @Query("""
       select v from Visit v
       where v.customerId = :customerId
         and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
@@ -131,4 +140,13 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
   List<Object[]> sumGivenEmptyByProductSince(
       @Param("helperId") Long helperId,
       @Param("from") Instant from);
+
+  @Query("""
+      select vl.productId, coalesce(sum(vl.qtyDiya), 0), coalesce(sum(vl.qtyMila), 0)
+      from Visit v join v.lines vl
+      where v.rollingSessionId = :sessionId
+        and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+      group by vl.productId
+      """)
+  List<Object[]> sumGivenEmptyByProductForRollingSession(@Param("sessionId") Long sessionId);
 }

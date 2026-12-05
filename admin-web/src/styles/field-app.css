@@ -92,6 +92,40 @@
   grid-template-columns: 1fr auto auto;
 }
 
+.field-app .dm-row.field-prod-line .dm-prod-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.field-app .dm-row.field-prod-line .dm-prod-name strong {
+  font-size: 0.84rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.field-app .dm-row.field-prod-line .visit-empty-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+}
+
+.field-app .dm-row.field-prod-line .visit-empty-inline > .muted {
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.field-app .dm-row.field-prod-line .visit-empty-stepper {
+  transform: scale(0.9);
+  transform-origin: left center;
+}
+
+.field-app .field-products.list-card .add-prod-btn {
+  margin-top: 0.45rem;
+}
+
 .field-app .dm-row.field-prod-line .line-remove {
   width: 1.85rem;
   height: 1.85rem;

@@ -10,6 +10,7 @@ const router = useRouter()
 const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
 const summary = ref(null)
+const rollings = ref([])
 const error = ref('')
 
 function inr(n) {
@@ -45,8 +46,12 @@ onMounted(async () => {
       customersStore.ensureLoaded(),
       helpersStore.ensureLoaded(),
     ])
-    const { data } = await http.get('/dashboard/summary')
+    const [{ data }, rollingRes] = await Promise.all([
+      http.get('/dashboard/summary'),
+      http.get('/rollings').catch(() => ({ data: [] })),
+    ])
     summary.value = data
+    rollings.value = (rollingRes.data || []).filter((r) => r.active).slice(0, 6)
   } catch (e) {
     error.value = e.response?.data?.message || 'Failed to load dashboard'
   }
@@ -75,7 +80,30 @@ onMounted(async () => {
         <div class="kpi"><span>Pending dues</span><strong>{{ inr(summary.kpis.pendingDues) }}</strong></div>
         <div class="kpi"><span>P&amp;S entries</span><strong>{{ summary.kpis.visitCount }}</strong></div>
         <div class="kpi"><span>Top product</span><strong>{{ summary.kpis.topProduct }}</strong></div>
-        <div class="kpi"><span>Helpers active</span><strong>{{ summary.kpis.staffPresent }}</strong></div>
+        <div class="kpi"><span>Field staff active</span><strong>{{ summary.kpis.staffPresent }}</strong></div>
+      </div>
+
+      <div v-if="rollings.length" class="ledger-head" style="margin-top:0.85rem">
+        <div>
+          <h2 style="font-size:1rem">Today’s rollings</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" @click="router.push({ name: 'rolling' })">Open Rolling →</button>
+      </div>
+      <div v-if="rollings.length" class="kpi-grid">
+        <button
+          v-for="r in rollings"
+          :key="r.id"
+          type="button"
+          class="kpi"
+          style="text-align:left;cursor:pointer;border:0;width:100%"
+          @click="router.push({ name: 'rolling-detail', params: { id: r.id } })"
+        >
+          <span>{{ r.type === 'NEW_ORDERS' ? 'New Orders Rolling' : 'Standard Daily Rolling' }}</span>
+          <strong>{{ r.name }}</strong>
+          <small class="muted" style="display:block;margin-top:0.25rem">
+            {{ r.doneToday || 0 }} done · {{ r.pendingToday || 0 }} pending
+          </small>
+        </button>
       </div>
 
       <div class="ledger-head" style="margin-top:0.85rem">

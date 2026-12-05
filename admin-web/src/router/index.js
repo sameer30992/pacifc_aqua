@@ -40,6 +40,16 @@ const routes = [
       { path: 'orders', name: 'orders', component: () => import('@/views/OrdersView.vue') },
       { path: 'customers', name: 'customers', component: () => import('@/views/CustomersView.vue') },
       {
+        path: 'rolling',
+        name: 'rolling',
+        component: () => import('@/views/RollingView.vue'),
+      },
+      {
+        path: 'rolling/:id',
+        name: 'rolling-detail',
+        component: () => import('@/views/RollingDetailView.vue'),
+      },
+      {
         path: 'plant-trips',
         name: 'plant-trips',
         component: () => import('@/views/PlantTripsView.vue'),
@@ -145,6 +155,7 @@ const routes = [
   { path: '/billing', redirect: '/admin/billing' },
   { path: '/orders', redirect: '/admin/orders' },
   { path: '/customers', redirect: '/admin/customers' },
+  { path: '/rolling', redirect: '/admin/rolling' },
   { path: '/plant-trips', redirect: '/admin/plant-trips' },
   { path: '/products', redirect: '/admin/products' },
   { path: '/employees', redirect: '/admin/employees' },

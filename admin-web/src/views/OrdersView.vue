@@ -793,7 +793,7 @@ onUnmounted(() => {
     <div class="ledger-head orders-head">
       <div>
         <h2>Orders</h2>
-        <p class="muted">Schedule ahead · assign helper on delivery day</p>
+        <p class="muted">On Standard Daily customers → auto-merge into that stop · others → New Orders leftover pool</p>
       </div>
       <button type="button" class="btn btn-primary" @click="openCreate">＋ New order</button>
     </div>

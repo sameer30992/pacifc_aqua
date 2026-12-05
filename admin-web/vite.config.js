@@ -51,6 +51,7 @@ export default defineConfig({
       '/products': apiProxy(),
       '/employees': apiProxy(),
       '/plant-trips': apiProxy(),
+      '/rollings': apiProxy(),
       '/uploads': apiProxy(),
       '/ws': {
         target: 'http://127.0.0.1:8080',

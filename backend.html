@@ -61,17 +61,17 @@
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.8h10a1.2 1.2 0 0 1 1.2 1.2v14L12 16.2 5.8 19V5a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 11h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
             <span class="nav-text"><span class="nav-code">BILL</span><span class="nav-desc">Billing / print</span></span>
           </button>
-          <button type="button" data-tab="orders" class="has-tip" onclick="showTab('orders', this)" data-tip="Orders">
+          <button type="button" data-tab="orders" class="has-tip" onclick="showTab('orders', this)" data-tip="Day overrides">
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 8.5h10l-.7 9.5a1.2 1.2 0 0 1-1.2 1.1H8.9a1.2 1.2 0 0 1-1.2-1.1L7 8.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-            <span class="nav-text"><span class="nav-code">Orders</span><span class="nav-desc">Notify helper</span></span>
+            <span class="nav-text"><span class="nav-code">Overrides</span><span class="nav-desc">Day extras → rolling</span></span>
           </button>
           <button type="button" data-tab="customers" class="has-tip" onclick="showTab('customers', this)" data-tip="Customers">
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 18.2c.4-2.6 2.3-4 4.2-4s3.8 1.4 4.2 4M16.2 9.2a2.1 2.1 0 1 0 0-4.2M19.5 18.2c-.3-2-1.6-3.2-3.3-3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-            <span class="nav-text"><span class="nav-code">Customers</span><span class="nav-desc">List &amp; rates</span></span>
+            <span class="nav-text"><span class="nav-code">Customers</span><span class="nav-desc">Daily lines · rates</span></span>
           </button>
-          <button type="button" data-tab="inventory" class="has-tip" onclick="showTab('inventory', this)" data-tip="Plant trips">
+          <button type="button" data-tab="inventory" class="has-tip" onclick="showTab('inventory', this)" data-tip="Rolling">
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.8 16.5h12.4V8.2H8.6L6.4 5.8H3.8v10.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 11.2h2.5l1.5 2.3v3H16.2M7.2 18.8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm10.4 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
-            <span class="nav-text"><span class="nav-code">Plant trips</span><span class="nav-desc">Load / return</span></span>
+            <span class="nav-text"><span class="nav-code">Rolling</span><span class="nav-desc">Queues · duos · van</span></span>
           </button>
           <button type="button" data-tab="products" class="has-tip" onclick="showTab('products', this)" data-tip="Products">
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.2 4.8h7.6L18 9.2v9.2a1.2 1.2 0 0 1-1.2 1.2H7.2A1.2 1.2 0 0 1 6 18.4V9.2L8.2 4.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6.2 9.2h11.6M12 4.8v4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
@@ -79,7 +79,7 @@
           </button>
           <button type="button" data-tab="employees" class="has-tip" onclick="showTab('employees', this)" data-tip="Employees">
             <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.2 18.5c.6-3 2.8-4.6 5.8-4.6s5.2 1.6 5.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5 7.2h2.8M18.9 5.8v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-            <span class="nav-text"><span class="nav-code">Employees</span><span class="nav-desc">Helper / admin / …</span></span>
+            <span class="nav-text"><span class="nav-code">Employees</span><span class="nav-desc">Field staff / admin</span></span>
           </button>
           <div class="nav-section">Later</div>
           <button type="button" class="nav-later has-tip" disabled aria-disabled="true" data-tip="Daily Expenses">
@@ -136,6 +136,31 @@
               <div class="kpi"><span>Expenses (sample mo.)</span><strong>₹2,10,400</strong></div>
               <div class="kpi"><span>Top product</span><strong>20 Ltr Jar</strong></div>
               <div class="kpi"><span>Staff present today</span><strong>5 / 6</strong></div>
+            </div>
+
+            <div class="ledger-head" style="margin-top:1rem;margin-bottom:0.45rem">
+              <div>
+                <h3 style="margin:0;font-size:1rem">Today’s rollings</h3>
+                <p class="muted" style="margin:0.2rem 0 0">Parallel areas · each duo isolated · admin sees all</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="showTabByName('inventory')">Open Rolling →</button>
+            </div>
+            <div class="kpi-grid rolling-dash-tiles">
+              <button type="button" class="kpi rolling-tile" onclick="showTabByName('inventory')">
+                <span>North · Standard Daily Rolling</span>
+                <strong>Rolling 1</strong>
+                <small class="muted">Tikesh (Driver) + Himanshu (Helper) · repeats every day · 8/12 stops</small>
+              </button>
+              <button type="button" class="kpi rolling-tile" onclick="showTabByName('inventory')">
+                <span>South · Standard Daily Rolling</span>
+                <strong>Rolling 2</strong>
+                <small class="muted">Deepak (Driver) only · helper optional · 5/10 stops</small>
+              </button>
+              <button type="button" class="kpi rolling-tile" onclick="showTabByName('inventory')">
+                <span>City · New Orders Rolling</span>
+                <strong>Rolling 3</strong>
+                <small class="muted">Auto from leftover today’s orders · not started · 4 stops</small>
+              </button>
             </div>
 
             <div class="dash-grid">
@@ -780,8 +805,8 @@
           <div class="screen orders-page" id="tab-orders">
             <div class="ledger-head orders-head">
               <div>
-                <h2 style="margin:0">Orders</h2>
-                <p class="muted" style="margin:0.25rem 0 0">Pending first · notify helper on mobile</p>
+                <h2 style="margin:0">Day orders / extras</h2>
+                <p class="muted" style="margin:0.25rem 0 0">On Standard Daily customers → auto-merge into that stop · others → New Orders Rolling leftover pool</p>
               </div>
               <button type="button" class="btn btn-primary" id="ordersNewBtn" onclick="toggleNewOrderForm(true)">＋ New order</button>
             </div>
@@ -875,14 +900,15 @@
                   </select>
                 </div>
                 <div class="form-field" id="orderHelperField">
-                  <label for="orderHelper">Helper <span class="req" aria-hidden="true">*</span></label>
+                  <label for="orderHelper">Rolling <span class="req" aria-hidden="true">*</span></label>
                   <select id="orderHelper" aria-required="true" aria-describedby="orderHelperErr" onchange="clearFieldError('orderHelper')">
-                    <option value="">Select helper…</option>
-                    <option value="Tikesh">Tikesh</option>
-                    <option value="Himanshu">Himanshu</option>
-                    <option value="Deepak Sharma">Deepak Sharma</option>
+                    <option value="">Select rolling…</option>
+                    <option value="Rolling 1 · North">Rolling 1 · North (Tikesh + Himanshu)</option>
+                    <option value="Rolling 2 · South">Rolling 2 · South (Deepak + Pankaj)</option>
+                    <option value="Rolling 3 · City">Rolling 3 · City (New Orders Rolling)</option>
                   </select>
-                  <p class="field-error" id="orderHelperErr">Choose a helper</p>
+                  <p class="field-error" id="orderHelperErr">Choose a rolling</p>
+                  <p class="field-hint">On Standard Daily Rolling customers · products merge into that stop automatically · no worker assign</p>
                 </div>
                 <div class="form-field">
                   <label for="orderEtaHours">Expected delivery</label>
@@ -905,7 +931,7 @@
 
               <div class="form-actions">
                 <button type="button" class="btn btn-ghost" onclick="toggleNewOrderForm(false)">Cancel</button>
-                <button type="button" class="btn btn-primary" id="orderSubmitBtn" onclick="submitNewOrder()">Send to helper</button>
+                <button type="button" class="btn btn-primary" id="orderSubmitBtn" onclick="submitNewOrder()">Save on rolling stop</button>
               </div>
             </div>
 
@@ -913,17 +939,17 @@
               <select id="orderFilterStatus" aria-label="Status filter" onchange="renderOrdersList()">
                 <option value="pending" selected>Pending</option>
                 <option value="delayed">Delayed</option>
-                <option value="all">All orders</option>
+                <option value="all">All overrides</option>
                 <option value="delivered">Delivered</option>
                 <option value="cancelled">Cancelled</option>
               </select>
               <input type="date" id="orderFilterDate" aria-label="Filter by date" onchange="renderOrdersList()" />
               <input type="search" id="orderFilterCustomer" placeholder="Customer…" aria-label="Filter by customer" oninput="renderOrdersList()" />
-              <select id="orderFilterHelper" aria-label="Helper filter" onchange="renderOrdersList()">
-                <option value="">All helpers</option>
-                <option value="Tikesh">Tikesh</option>
-                <option value="Himanshu">Himanshu</option>
-                <option value="Deepak Sharma">Deepak Sharma</option>
+              <select id="orderFilterHelper" aria-label="Rolling filter" onchange="renderOrdersList()">
+                <option value="">All rollings</option>
+                <option value="Rolling 1 · North">Rolling 1 · North</option>
+                <option value="Rolling 2 · South">Rolling 2 · South</option>
+                <option value="Rolling 3 · City">Rolling 3 · City (New Orders)</option>
               </select>
               <select id="orderFilterProduct" aria-label="Product filter" onchange="renderOrdersList()">
                 <option value="">All products</option>
@@ -943,7 +969,7 @@
                     <th>When</th>
                     <th>Customer</th>
                     <th>Products</th>
-                    <th>Helper</th>
+                    <th>Rolling / duo</th>
                     <th>ETA</th>
                     <th>Priority</th>
                     <th>Status</th>
@@ -958,34 +984,232 @@
           <!-- BILLING stub · real UI is Bill page (sale-edit) via openBillPage -->
           <div class="screen" id="tab-billing"></div>
 
-          <!-- INVENTORY -->
+          <!-- ROLLING -->
           <div class="screen" id="tab-inventory">
             <div class="ledger-head">
               <div>
-                <h2 style="margin:0">Plant trips</h2>
-                <p class="muted" style="margin:0.25rem 0 0">App extra · load / return tied to P&amp;S helper trips</p>
+                <h2 style="margin:0">Rolling</h2>
+                <p class="muted" style="margin:0.25rem 0 0">Standard Daily (repeat) · New Orders (auto leftover) · Driver required · Helper optional</p>
               </div>
-              <button type="button" class="btn btn-primary">＋ Log plant lift</button>
+              <div style="display:flex;gap:0.45rem;flex-wrap:wrap">
+                <button type="button" class="btn btn-ghost" onclick="openRollingDetail('standard')">＋ Standard Daily</button>
+                <button type="button" class="btn btn-primary" onclick="openRollingDetail('orders')">＋ New Orders Rolling</button>
+              </div>
             </div>
             <div class="kpi-grid">
-              <div class="kpi"><span>20 L Jar in plant</span><strong>1,240</strong></div>
-              <div class="kpi"><span>Lifted today</span><strong>80</strong></div>
-              <div class="kpi"><span>Delivered today</span><strong>62</strong></div>
+              <div class="kpi"><span>Active rollings today</span><strong>3</strong></div>
+              <div class="kpi"><span>Stops done</span><strong>13 / 26</strong></div>
+              <div class="kpi"><span>Lifted jars</span><strong>120</strong></div>
               <div class="kpi"><span>Empty returned</span><strong>55</strong></div>
             </div>
+
             <div class="table-wrap" style="margin-top:0.85rem">
               <table class="data-table">
                 <thead>
-                  <tr><th>When</th><th>Helper</th><th>Product</th><th>Lifted</th><th>Delivered</th><th>Collected ₹</th></tr>
+                  <tr>
+                    <th>Rolling</th>
+                    <th>Type</th>
+                    <th>Crew</th>
+                    <th>Repeat</th>
+                    <th>Stops</th>
+                    <th>Today</th>
+                    <th></th>
+                  </tr>
                 </thead>
                 <tbody>
-                  <tr><td>27 Nov · 9:10</td><td>Tikesh</td><td>20 L Jar</td><td>40</td><td>32</td><td>₹1,280</td></tr>
-                  <tr><td>27 Nov · 9:12</td><td>Himanshu</td><td>Chilled</td><td>25</td><td>18</td><td>₹900</td></tr>
-                  <tr><td>27 Nov · 9:15</td><td>Tikesh</td><td>250 ml box</td><td>15</td><td>12</td><td>₹1,440</td></tr>
+                  <tr>
+                    <td><strong>Rolling 1</strong><br /><small class="muted">North</small></td>
+                    <td><span class="badge badge-paid">Standard Daily Rolling</span></td>
+                    <td>Tikesh · Driver<br /><small>Himanshu · Helper</small></td>
+                    <td>On</td>
+                    <td>12</td>
+                    <td>8 done · 4 pending</td>
+                    <td><button type="button" class="btn btn-ghost btn-sm" onclick="openRollingDetail('standard')">Open</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Rolling 2</strong><br /><small class="muted">South</small></td>
+                    <td><span class="badge badge-paid">Standard Daily Rolling</span></td>
+                    <td>Deepak · Driver<br /><small class="muted">No helper today</small></td>
+                    <td>On</td>
+                    <td>10</td>
+                    <td>5 done · 5 pending</td>
+                    <td><button type="button" class="btn btn-ghost btn-sm" onclick="openRollingDetail('standard')">Open</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Rolling 3</strong><br /><small class="muted">City · today only</small></td>
+                    <td><span class="badge badge-partial">New Orders Rolling</span></td>
+                    <td>Khillu · Driver<br /><small>Prakash · Helper</small></td>
+                    <td>Today only</td>
+                    <td>4</td>
+                    <td>Auto from leftover orders</td>
+                    <td><button type="button" class="btn btn-ghost btn-sm" onclick="openRollingDetail('orders')">Open</button></td>
+                  </tr>
                 </tbody>
               </table>
             </div>
-            <p class="muted" style="margin-top:0.75rem">Fed by mobile <strong>Day trip</strong>: Load at plant → visits → Return unsold + empties. Variance notes appear when helper adjusts expected return.</p>
+
+            <!-- Standard Daily Rolling detail -->
+            <div class="admin-form form-panel new-order-form rolling-detail-panel" id="rollingDetailPanel" style="margin-top:1rem">
+              <div class="form-panel-head">
+                <h3 id="rollingDetailTitle">Rolling 1 · North</h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('rollingDetailPanel').hidden = true">Close</button>
+              </div>
+              <div class="form-grid two">
+                <div class="form-field">
+                  <label>Rolling name</label>
+                  <input type="text" id="rollingAreaName" value="North" placeholder="e.g. North" />
+                </div>
+                <div class="form-field">
+                  <label>Type</label>
+                  <select id="rollingTypeSelect" onchange="onRollingTypeChange()">
+                    <option value="standard" selected>Standard Daily Rolling</option>
+                    <option value="orders">New Orders Rolling</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Driver (Field staff) <span class="req">*</span></label>
+                  <select id="rollingDriver" required>
+                    <option selected>Tikesh</option>
+                    <option>Deepak</option>
+                    <option>Khillu</option>
+                  </select>
+                  <p class="field-hint">Required · at least one Field staff must drive</p>
+                </div>
+                <div class="form-field">
+                  <label>Helper (Field staff) <span class="muted">(optional)</span></label>
+                  <select id="rollingHelper">
+                    <option value="">— None · driver alone —</option>
+                    <option selected>Himanshu</option>
+                    <option>Pankaj</option>
+                    <option>Prakash</option>
+                  </select>
+                  <p class="field-hint">Optional · leave empty if helper not available</p>
+                </div>
+                <div class="form-field" id="rollingRepeatField">
+                  <label class="rolling-switch-row" for="rollingRepeat">
+                    <span>
+                      <span class="rolling-switch-label">Repeat every day</span>
+                      <span class="field-hint" style="display:block;margin:0.2rem 0 0">Same queue + driver / helper each day</span>
+                    </span>
+                    <input type="checkbox" id="rollingRepeat" class="rolling-switch-input" checked role="switch" aria-checked="true" onchange="this.setAttribute('aria-checked', this.checked ? 'true' : 'false')" />
+                    <span class="rolling-switch" aria-hidden="true"></span>
+                  </label>
+                </div>
+                <div class="form-field" id="rollingForDateField" hidden>
+                  <label>For date</label>
+                  <input type="date" id="rollingForDate" value="2026-12-06" />
+                  <p class="field-hint">New Orders Rolling · customers auto-fill from leftover orders that day</p>
+                </div>
+              </div>
+
+              <div id="rollingStandardHints">
+                <p class="muted" style="margin:0.35rem 0 0.65rem">
+                  New order for tomorrow on a customer already in this rolling → products/qty
+                  <strong>auto-merge</strong> into that stop · admin does not edit the queue.
+                </p>
+              </div>
+              <div id="rollingOrdersHints" hidden>
+                <p class="muted" style="margin:0.35rem 0 0.65rem">
+                  Queue auto-populated from <strong>today’s remaining orders</strong> whose customers are
+                  <strong>not</strong> on any Standard Daily Rolling. Admin can reorder or remove.
+                </p>
+              </div>
+
+              <h4 style="margin:0.75rem 0 0.35rem;font-size:0.92rem" id="rollingQueueHeading">Customer queue (delivery order)</h4>
+              <p class="muted" style="margin:0 0 0.45rem" id="rollingQueueHint">Admin sets sequence · driver delivers this list (+ optional ad-hoc)</p>
+              <div class="table-wrap" id="rollingQueueStandard">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>#</th><th>Customer</th><th>Standing daily</th><th>Today / tomorrow merge</th><th>Status</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>1</td>
+                      <td>G R Electrical</td>
+                      <td>Child jar ×2</td>
+                      <td>—</td>
+                      <td><span class="badge badge-paid">Done</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>2</td>
+                      <td>Vedprakash Pandey ji</td>
+                      <td>20 L jar ×3</td>
+                      <td>＋ Normal jar ×1 <small class="muted">(auto from order)</small></td>
+                      <td><span class="badge badge-paid">Done</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>3</td>
+                      <td>A R Traders</td>
+                      <td>20 L jar ×2 · Chilled ×1</td>
+                      <td>—</td>
+                      <td><span class="badge badge-partial">Next</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>4</td>
+                      <td>Hotel Sagar</td>
+                      <td>Child jar ×4</td>
+                      <td>—</td>
+                      <td>Pending</td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="table-wrap" id="rollingQueueOrders" hidden>
+                <table class="data-table">
+                  <thead>
+                    <tr><th>#</th><th>Customer</th><th>Order products</th><th>Source</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>1</td>
+                      <td>Komal Ji, Shivanand nagar</td>
+                      <td>20 L jar ×5 · Chilled ×2</td>
+                      <td><span class="badge badge-partial">Leftover order</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>2</td>
+                      <td>Top Up Petrol Pump</td>
+                      <td>Child jar ×10</td>
+                      <td><span class="badge badge-partial">Leftover order</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>3</td>
+                      <td>Rosmerta Digital</td>
+                      <td>Pouch ×20</td>
+                      <td><span class="badge badge-partial">Leftover order</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                    <tr>
+                      <td>4</td>
+                      <td>Agrawal Marketing</td>
+                      <td>20 L jar ×8</td>
+                      <td><span class="badge badge-partial">Leftover order</span></td>
+                      <td><button type="button" class="btn btn-ghost btn-sm">↑ ↓</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="form-actions" style="margin-top:0.65rem">
+                <button type="button" class="btn btn-ghost" id="rollingAddCustBtn">＋ Add customer to queue</button>
+                <button type="button" class="btn btn-ghost" id="rollingRefreshOrdersBtn" hidden onclick="alert('Mock: re-pull leftover orders not on Standard Daily Rolling')">↻ Refresh from leftover orders</button>
+                <button type="button" class="btn btn-primary">Save rolling</button>
+              </div>
+
+              <h4 style="margin:1rem 0 0.35rem;font-size:0.92rem">Today’s session · P&amp;S snapshot</h4>
+              <div class="kpi-grid">
+                <div class="kpi"><span>Lifted</span><strong>40 jar · 20 chilled</strong></div>
+                <div class="kpi"><span>Delivered</span><strong>28 jar · 12 chilled</strong></div>
+                <div class="kpi"><span>Empties in van</span><strong>22</strong></div>
+                <div class="kpi"><span>Collected</span><strong>₹4,800</strong></div>
+              </div>
+              <p class="muted" style="margin-top:0.65rem">Mobile: Load (exclusive lock) → New Visit auto-fills next pending stop → Return to plant.</p>
+            </div>
           </div>
 
 
@@ -1041,6 +1265,24 @@
                 <div class="form-field">
                   <label for="custType">Type</label>
                   <select id="custType"><option>Dealer</option><option>Retail</option><option>Institution</option></select>
+                </div>
+                <div class="form-field span-2">
+                  <label>Standing daily products</label>
+                  <input type="text" id="custDailyLines" placeholder="e.g. Child jar ×2 · 20 L jar ×1" />
+                  <p class="field-hint">Prefills New Visit on this customer’s rolling stop · override for a day under Overrides</p>
+                </div>
+                <div class="form-field">
+                  <label for="custRolling">Rolling queue</label>
+                  <select id="custRolling">
+                    <option value="">None (ad-hoc only)</option>
+                    <option>Rolling 1 · North</option>
+                    <option>Rolling 2 · South</option>
+                    <option>Rolling 3 · City (New Orders)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="custStopOrder">Stop # in queue</label>
+                  <input id="custStopOrder" type="number" min="1" placeholder="e.g. 3" />
                 </div>
               </div>
               <div class="profile-photo-field">
@@ -1254,7 +1496,7 @@
             <div class="ledger-head">
               <div>
                 <h2 style="margin:0">Employees</h2>
-                <p class="muted" style="margin:0.25rem 0 0">Staff access · type decides app &amp; permissions</p>
+                <p class="muted" style="margin:0.25rem 0 0">Field staff · duo labels Driver/Helper set on Rolling · type decides app</p>
               </div>
               <button type="button" class="btn btn-primary" onclick="toggleEmployeeForm()">＋ Add employee</button>
             </div>
@@ -1284,12 +1526,12 @@
                 <div class="form-field">
                   <label for="empType">Employee type <span class="req" aria-hidden="true">*</span></label>
                   <select id="empType" aria-required="true">
-                    <option value="helper" selected>Helper</option>
+                    <option value="helper" selected>Field staff</option>
                     <option value="admin">Admin</option>
                     <option value="owner">Owner</option>
-                    <option value="plant">Plant staff</option>
-                    <option value="accountant" disabled>Accountant (phase 2)</option>
+                    <option value="accountant">Accountant</option>
                   </select>
+                  <p class="field-hint">Field staff use mobile · Driver/Helper labels are set per rolling duo</p>
                 </div>
               </div>
               <div class="profile-photo-field">
@@ -1314,10 +1556,10 @@
               <input type="search" id="empFilterSearch" placeholder="Search name or phone…" aria-label="Search employees" oninput="renderEmployeesList()" />
               <select id="empFilterType" aria-label="Employee type filter" onchange="renderEmployeesList()">
                 <option value="">All types</option>
-                <option value="helper">Helper</option>
+                <option value="helper">Field staff</option>
                 <option value="admin">Admin</option>
                 <option value="owner">Owner</option>
-                <option value="plant">Plant staff</option>
+                <option value="accountant">Accountant</option>
               </select>
               <select id="empFilterStatus" aria-label="Status filter" onchange="renderEmployeesList()">
                 <option value="active" selected>Active</option>
@@ -1333,6 +1575,7 @@
                     <th>Name</th>
                     <th>Phone</th>
                     <th>Employee type</th>
+                    <th>Today’s duo</th>
                     <th>App access</th>
                     <th>Status</th>
                     <th></th>
@@ -1613,6 +1856,57 @@
           );
           if (salesBtn) salesBtn.classList.add("active");
         }
+      }
+    }
+
+    function openRollingDetail(kind) {
+      showTabByName("inventory");
+      const panel = document.getElementById("rollingDetailPanel");
+      if (panel) panel.hidden = false;
+      const typeSel = document.getElementById("rollingTypeSelect");
+      if (typeSel) typeSel.value = kind === "orders" ? "orders" : "standard";
+      onRollingTypeChange();
+      panel?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function onRollingTypeChange() {
+      const type = document.getElementById("rollingTypeSelect")?.value || "standard";
+      const isOrders = type === "orders";
+      const title = document.getElementById("rollingDetailTitle");
+      if (title) {
+        title.textContent = isOrders ? "New Orders Rolling · City" : "Rolling 1 · North";
+      }
+      const area = document.getElementById("rollingAreaName");
+      if (area && isOrders && area.value === "North") area.value = "City";
+      const repeatField = document.getElementById("rollingRepeatField");
+      const dateField = document.getElementById("rollingForDateField");
+      if (repeatField) repeatField.hidden = isOrders;
+      if (dateField) dateField.hidden = !isOrders;
+      const stdHints = document.getElementById("rollingStandardHints");
+      const ordHints = document.getElementById("rollingOrdersHints");
+      if (stdHints) stdHints.hidden = isOrders;
+      if (ordHints) ordHints.hidden = !isOrders;
+      const qStd = document.getElementById("rollingQueueStandard");
+      const qOrd = document.getElementById("rollingQueueOrders");
+      if (qStd) qStd.hidden = isOrders;
+      if (qOrd) qOrd.hidden = !isOrders;
+      const addBtn = document.getElementById("rollingAddCustBtn");
+      const refreshBtn = document.getElementById("rollingRefreshOrdersBtn");
+      if (addBtn) addBtn.hidden = isOrders;
+      if (refreshBtn) refreshBtn.hidden = !isOrders;
+      const hint = document.getElementById("rollingQueueHint");
+      if (hint) {
+        hint.textContent = isOrders
+          ? "Auto from leftover today’s orders (not on Standard Daily Rolling) · reorder / remove OK"
+          : "Admin sets sequence · driver delivers this list (+ optional ad-hoc)";
+      }
+      const heading = document.getElementById("rollingQueueHeading");
+      if (heading) {
+        heading.textContent = isOrders ? "Customer queue (auto from leftover orders)" : "Customer queue (delivery order)";
+      }
+      const helper = document.getElementById("rollingHelper");
+      if (helper && isOrders && helper.value === "Himanshu") {
+        /* keep helper optional — no force */
       }
     }
 
@@ -2166,8 +2460,8 @@
       customers: "Customers",
       sales: "P&S",
       dashboard: "SUM UP",
-      orders: "Orders",
-      inventory: "Plant trips",
+      orders: "Day overrides",
+      inventory: "Rolling",
       products: "Products",
       expenses: "Expenses",
       employees: "Employees",
@@ -2394,7 +2688,7 @@
       const searchRow = document.getElementById("orderCustomerSearchRow");
       const isEdit = mode === "edit";
       if (title) title.textContent = isEdit ? "Edit pending order" : "New order";
-      if (submit) submit.textContent = isEdit ? "Update order" : "Send to helper";
+      if (submit) submit.textContent = isEdit ? "Update override" : "Save on rolling stop";
       if (searchRow) searchRow.hidden = isEdit;
     }
 
@@ -2799,7 +3093,7 @@
       }
       const helper = document.getElementById("orderHelper")?.value || "";
       if (!helper) {
-        setFieldError("orderHelper", "Choose a helper");
+        setFieldError("orderHelper", "Choose a rolling");
         ok = false;
       } else {
         clearFieldError("orderHelper");
@@ -2831,7 +3125,7 @@
         renderOrdersList();
         await showAppAlert({
           title: "Order updated",
-          message: "Helper " + helper + " has been notified.",
+          message: "Override saved on " + helper + " · duo sees it on that stop.",
           icon: "is-success",
         });
         return;
@@ -4251,11 +4545,17 @@
 
     /* ── Employees ── */
     const EMPLOYEE_TYPES = {
-      helper: { label: "Helper", app: "Mobile" },
+      helper: { label: "Field staff", app: "Mobile · Field app" },
       admin: { label: "Admin", app: "Admin Control (+ mobile)" },
       owner: { label: "Owner", app: "Admin Control (+ mobile)" },
-      plant: { label: "Plant staff", app: "Admin Control" },
       accountant: { label: "Accountant", app: "Admin Control" },
+    };
+
+    const EMPLOYEE_DUO_TODAY = {
+      Tikesh: "Rolling 1 · Driver",
+      Himanshu: "Rolling 1 · Helper",
+      "Deepak Sharma": "Rolling 2 · Driver",
+      Pankaj: "Rolling 2 · Helper",
     };
 
     let editingEmployeeId = null;
@@ -4334,7 +4634,7 @@
       const email = document.getElementById("empEmail");
       if (email) email.value = e.email || "";
       const type = document.getElementById("empType");
-      if (type) type.value = e.type === "accountant" ? "helper" : e.type;
+      if (type) type.value = e.type === "plant" ? "helper" : e.type;
       const file = document.getElementById("empPhotoFile");
       if (file) file.value = "";
       const form = document.getElementById("employeeForm");
@@ -4427,12 +4727,13 @@
         hint.textContent = rows.length ? `Showing ${rows.length} ${label}` : `No ${label} match filters`;
       }
       if (!rows.length) {
-        body.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:1.2rem">No employees match</td></tr>`;
+        body.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:1.2rem">No employees match</td></tr>`;
         return;
       }
       body.innerHTML = rows
         .map((e) => {
           const app = EMPLOYEE_TYPES[e.type]?.app || "—";
+          const duo = e.type === "helper" ? (EMPLOYEE_DUO_TODAY[e.name] || "—") : "—";
           const statusBadge =
             e.status === "active"
               ? `<span class="badge badge-paid">Active</span>`
@@ -4451,6 +4752,7 @@
             <td>${nameWithAvatar(e.name, e.photo, "sm", `<strong>${escapeAttr(e.name)}</strong>${e.email ? `<small>${escapeAttr(e.email)}</small>` : ""}`, "user")}</td>
             <td>${e.phone}</td>
             <td>${employeeTypeBadge(e.type)}</td>
+            <td>${duo}</td>
             <td>${app}</td>
             <td>${statusBadge}</td>
             <td>${action}</td>

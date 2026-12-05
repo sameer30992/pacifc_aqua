@@ -140,6 +140,36 @@ onMounted(async () => {
   if (route.query.customerId) {
     const found = customersStore.byId(route.query.customerId)
     if (found) selectCustomer(found)
+  } else if (trip.nextStop?.customerId) {
+    const found = customersStore.byId(trip.nextStop.customerId)
+    if (found) {
+      selectCustomer(found)
+    } else {
+      selectCustomer({
+        id: trip.nextStop.customerId,
+        name: trip.nextStop.customerName,
+        phone: trip.nextStop.customerPhone,
+      })
+    }
+    // Prefill standing daily + merged order qty from next stop
+    for (const pl of trip.nextStop.products || []) {
+      const p = products.value.find((x) => Number(x.id) === Number(pl.productId))
+      if (!p) continue
+      const left = stockLeftFor(p.id)
+      const want = Math.max(0, Number(pl.qty) || 0)
+      if (want <= 0 && !productAllowsEmpty(p)) continue
+      lines.value.push({
+        uid: `fv${++lineUid}`,
+        productId: p.id,
+        name: p.name,
+        imagePath: p.imagePath,
+        unit: p.unit,
+        category: p.category,
+        rate: Number(p.defaultRate || p.rate || 0),
+        qtyDiya: Math.min(want || 0, left),
+        qtyMila: 0,
+      })
+    }
   }
   if (route.query.orderId) {
     remarks.value = `Order #${route.query.orderId}`
@@ -416,12 +446,43 @@ async function saveVisit() {
       </div>
     </div>
 
-    <div class="field field-products">
-      <div v-for="line in lines" :key="line.uid" class="visit-line-card">
+    <div class="list-card field-products" style="padding: 0.75rem">
+      <label style="margin: 0">{{ t('products') || 'Products' }}</label>
+
+      <div v-for="line in lines" :key="line.uid" class="dm-row field-prod-line">
+        <div class="dm-prod">
+          <span class="dm-prod-media">
+            <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
+          </span>
+          <span class="dm-prod-name">
+            <strong>{{ line.name }}</strong>
+            <small class="muted">₹{{ line.rate }}</small>
+            <span v-if="allowsEmpty(line)" class="visit-empty-inline">
+              <span class="muted">Empty</span>
+              <span class="h-stepper visit-empty-stepper" aria-label="Empty qty">
+                <button type="button" aria-label="Decrease empty" @click="adjust(line, 'qtyMila', -1)">−</button>
+                <strong class="stepper-val">{{ line.qtyMila }}</strong>
+                <button type="button" aria-label="Increase empty" @click="adjust(line, 'qtyMila', 1)">+</button>
+              </span>
+            </span>
+          </span>
+        </div>
+        <div class="stepper" aria-label="Quantity">
+          <button type="button" aria-label="Decrease qty" @click="adjust(line, 'qtyDiya', -1)">−</button>
+          <strong class="stepper-val">{{ line.qtyDiya }}</strong>
+          <button
+            type="button"
+            aria-label="Increase qty"
+            :disabled="!canIncreaseGiven(line)"
+            @click="adjust(line, 'qtyDiya', 1)"
+          >
+            +
+          </button>
+        </div>
         <button
           type="button"
-          class="visit-line-close"
-          title="Remove product"
+          class="line-remove"
+          title="Remove"
           :aria-label="`Remove ${line.name}`"
           @click="removeLine(line.uid)"
         >
@@ -436,39 +497,11 @@ async function saveVisit() {
             />
           </svg>
         </button>
-        <div class="visit-line-row">
-          <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
-          <div class="visit-line-name">
-            <strong>{{ line.name }}</strong>
-            <small>₹{{ line.rate }}</small>
-          </div>
-          <div class="visit-qty-box">
-            <span class="dm-col-label" v-html="t('diyaLabel')" />
-            <div class="h-stepper" aria-label="Given qty">
-              <button type="button" aria-label="Decrease given" @click="adjust(line, 'qtyDiya', -1)">−</button>
-              <strong class="stepper-val">{{ line.qtyDiya }}</strong>
-              <button
-                type="button"
-                aria-label="Increase given"
-                :disabled="!canIncreaseGiven(line)"
-                @click="adjust(line, 'qtyDiya', 1)"
-              >
-                +
-              </button>
-            </div>
-          </div>
-          <div v-if="allowsEmpty(line)" class="visit-qty-box">
-            <span class="dm-col-label" v-html="t('milaLabel')" />
-            <div class="h-stepper" aria-label="Empty qty">
-              <button type="button" aria-label="Decrease empty" @click="adjust(line, 'qtyMila', -1)">−</button>
-              <strong class="stepper-val">{{ line.qtyMila }}</strong>
-              <button type="button" aria-label="Increase empty" @click="adjust(line, 'qtyMila', 1)">+</button>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <p v-if="!lines.length" class="add-bill-empty">{{ t('noProductsYet') }}</p>
+      <p v-if="!lines.length" class="muted" style="text-align: center; padding: 0.75rem 0 0.25rem">
+        {{ t('noProductsYet') }}
+      </p>
 
       <button
         v-if="availableProducts.length"

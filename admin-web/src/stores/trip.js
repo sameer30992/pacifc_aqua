@@ -15,7 +15,13 @@ function loadLocal() {
 
 export const useTripStore = defineStore('trip', () => {
   const state = ref('none') // none | loaded | closed
-  const tripId = ref(null)
+  const tripId = ref(null) // rolling session id OR legacy plant trip id
+  const rollingId = ref(null)
+  const rollingName = ref('')
+  const mode = ref('legacy') // rolling | legacy
+  const lockUserId = ref(null)
+  const lockUserName = ref('')
+  const nextStop = ref(null)
   const lines = ref([]) // { productId, productName, qtyLifted, qtyDelivered, qtyReturnedFull, qtyEmpties }
   const cashInHand = ref(0)
   const emptiesInVan = ref(0)
@@ -47,6 +53,12 @@ export const useTripStore = defineStore('trip', () => {
     vanLeftItems.value.reduce((sum, item) => sum + (item.qty || 0), 0),
   )
 
+  const lockHeldByOther = computed(() => {
+    const auth = useAuthStore()
+    if (!lockUserId.value || !auth.user?.id) return false
+    return Number(lockUserId.value) !== Number(auth.user.id)
+  })
+
   function shortName(name) {
     const n = String(name || '').trim()
     if (/chill/i.test(n)) return 'Chilled'
@@ -65,6 +77,12 @@ export const useTripStore = defineStore('trip', () => {
       JSON.stringify({
         state: state.value,
         tripId: tripId.value,
+        rollingId: rollingId.value,
+        rollingName: rollingName.value,
+        mode: mode.value,
+        lockUserId: lockUserId.value,
+        lockUserName: lockUserName.value,
+        nextStop: nextStop.value,
         lines: lines.value,
         cashInHand: cashInHand.value,
         emptiesInVan: emptiesInVan.value,
@@ -78,18 +96,120 @@ export const useTripStore = defineStore('trip', () => {
     if (!local) return
     state.value = local.state || 'none'
     tripId.value = local.tripId || null
+    rollingId.value = local.rollingId || null
+    rollingName.value = local.rollingName || ''
+    mode.value = local.mode || 'legacy'
+    lockUserId.value = local.lockUserId || null
+    lockUserName.value = local.lockUserName || ''
+    nextStop.value = local.nextStop || null
     lines.value = local.lines || []
     cashInHand.value = local.cashInHand || 0
     emptiesInVan.value = local.emptiesInVan || 0
     startedAt.value = local.startedAt || null
   }
 
+  function applySession(session, meta = {}) {
+    if (!session) return
+    const sameTrip = Number(tripId.value) === Number(session.id)
+    const prevByProduct = new Map(
+      (sameTrip ? lines.value : []).map((l) => [Number(l.productId), l]),
+    )
+    state.value = session.status === 'CLOSED' ? 'closed' : 'loaded'
+    mode.value = 'rolling'
+    tripId.value = session.id
+    rollingId.value = session.rollingId ?? meta.rollingId ?? rollingId.value
+    if (meta.rollingName) rollingName.value = meta.rollingName
+    startedAt.value = session.startedAt || startedAt.value
+    lockUserId.value = session.loadLockUserId || null
+    lockUserName.value = session.loadLockUserName || ''
+    lines.value = (session.lines || []).map((l) => {
+      const prev = prevByProduct.get(Number(l.productId))
+      const serverDelivered = l.qtyDelivered || 0
+      const localDelivered = prev?.qtyDelivered || 0
+      return {
+        productId: Number(l.productId),
+        productName: l.productName,
+        qtyLifted: l.qtyLifted || 0,
+        qtyDelivered: Math.max(serverDelivered, localDelivered),
+        qtyReturnedFull: l.qtyReturnedFull || 0,
+        qtyEmpties: Math.max(l.qtyEmpties || 0, prev?.qtyEmpties || 0),
+      }
+    })
+  }
+
+  function applyNextStopPayload(data) {
+    if (!data || data.message) {
+      nextStop.value = null
+      return false
+    }
+    rollingId.value = data.rollingId || rollingId.value
+    rollingName.value = data.rollingName || rollingName.value
+    nextStop.value = data.customerId
+      ? {
+          stopId: data.stopId,
+          sortOrder: data.sortOrder,
+          remainingStops: data.remainingStops,
+          totalStops: data.totalStops,
+          customerId: data.customerId,
+          customerName: data.customerName,
+          customerPhone: data.customerPhone,
+          products: data.products || [],
+        }
+      : {
+          stopId: null,
+          sortOrder: data.sortOrder,
+          remainingStops: data.remainingStops || 0,
+          totalStops: data.totalStops || 0,
+          customerId: null,
+          customerName: null,
+          customerPhone: null,
+          products: [],
+        }
+    if (data.openSession) {
+      applySession(data.openSession, {
+        rollingId: data.rollingId,
+        rollingName: data.rollingName,
+      })
+    }
+    return true
+  }
+
   async function refreshFromServer() {
     loading.value = true
     try {
+      const next = await http.get('/rollings/mine/next-stop', {
+        validateStatus: (s) => s === 200 || s === 204,
+      })
+      if (next.status === 200 && next.data && !next.data.message) {
+        applyNextStopPayload(next.data)
+        if (!next.data.openSession) {
+          // No LOADED session on server — drop stale local trip id (incl. CLOSED)
+          // so plant-out does not lock/reuse a closed session.
+          if (state.value === 'closed' || mode.value === 'rolling') {
+            state.value = state.value === 'closed' ? 'closed' : 'none'
+            tripId.value = null
+            if (state.value !== 'closed') {
+              lines.value = []
+            }
+            mode.value = 'rolling'
+            lockUserId.value = null
+            lockUserName.value = ''
+          }
+        }
+        persist()
+        return
+      }
+
+      // Fallback: legacy plant trip
       const { data, status } = await http.get('/plant-trips/mine/open', {
         validateStatus: (s) => s === 200 || s === 204,
       })
+      mode.value = 'legacy'
+      nextStop.value = null
+      rollingId.value = null
+      rollingName.value = ''
+      lockUserId.value = null
+      lockUserName.value = ''
       if (status === 204 || !data) {
         if (state.value === 'loaded') {
           /* keep closed local until new trip */
@@ -109,7 +229,6 @@ export const useTripStore = defineStore('trip', () => {
         lines.value = (data.lines || []).map((l) => {
           const prev = prevByProduct.get(Number(l.productId))
           const serverDelivered = l.qtyDelivered || 0
-          // Keep local progress if refresh races ahead of server (or older API)
           const localDelivered = prev?.qtyDelivered || 0
           return {
             productId: Number(l.productId),
@@ -127,8 +246,54 @@ export const useTripStore = defineStore('trip', () => {
     }
   }
 
+  async function acquireLock() {
+    if (mode.value !== 'rolling' || !tripId.value) return null
+    const { data } = await http.post(`/rollings/sessions/${tripId.value}/lock`)
+    applySession(data)
+    persist()
+    return data
+  }
+
+  async function releaseLock() {
+    if (mode.value !== 'rolling' || !tripId.value) return null
+    const { data } = await http.post(`/rollings/sessions/${tripId.value}/unlock`)
+    applySession(data)
+    persist()
+    return data
+  }
+
   async function confirmLoad(payloadLines, notes) {
     const auth = useAuthStore()
+    if (mode.value === 'rolling' || rollingId.value) {
+      if (!rollingId.value) throw new Error('No rolling assigned')
+      // Only lock when re-editing an open LOADED session. Closed / stale ids
+      // must not call /lock (backend rejects CLOSED with "Session closed").
+      if (state.value === 'closed' || !tripId.value) {
+        tripId.value = null
+        lockUserId.value = null
+        lockUserName.value = ''
+      } else if (state.value === 'loaded' && tripId.value) {
+        await acquireLock()
+      }
+      const body = {
+        notes: notes || null,
+        lines: payloadLines.map((l) => ({
+          productId: l.productId,
+          qtyLifted: l.qty,
+          qtyDelivered: 0,
+          qtyReturnedFull: 0,
+          qtyEmpties: 0,
+        })),
+      }
+      const { data } = await http.post(`/rollings/${rollingId.value}/sessions/load`, body)
+      applySession(data, { rollingId: rollingId.value, rollingName: rollingName.value })
+      cashInHand.value = 0
+      emptiesInVan.value = 0
+      persist()
+      await refreshFromServer()
+      return data
+    }
+
     const body = {
       helperId: auth.user.id,
       notes: notes || null,
@@ -142,6 +307,7 @@ export const useTripStore = defineStore('trip', () => {
     }
     const { data } = await http.post('/plant-trips', body)
     state.value = 'loaded'
+    mode.value = 'legacy'
     tripId.value = data.id
     startedAt.value = data.startedAt || new Date().toISOString()
     lines.value = (data.lines || []).map((l) => ({
@@ -184,10 +350,17 @@ export const useTripStore = defineStore('trip', () => {
         varianceNote: l.varianceNote || null,
       })),
     }
-    const { data } = await http.post(`/plant-trips/${tripId.value}/close`, body)
+    let data
+    if (mode.value === 'rolling') {
+      ;({ data } = await http.post(`/rollings/sessions/${tripId.value}/close`, body))
+    } else {
+      ;({ data } = await http.post(`/plant-trips/${tripId.value}/close`, body))
+    }
     state.value = 'closed'
     cashInHand.value = 0
     emptiesInVan.value = 0
+    lockUserId.value = null
+    lockUserName.value = ''
     persist()
     return data
   }
@@ -199,6 +372,9 @@ export const useTripStore = defineStore('trip', () => {
     cashInHand.value = 0
     emptiesInVan.value = 0
     startedAt.value = null
+    lockUserId.value = null
+    lockUserName.value = ''
+    // keep rolling assignment
     persist()
   }
 
@@ -207,6 +383,13 @@ export const useTripStore = defineStore('trip', () => {
   return {
     state,
     tripId,
+    rollingId,
+    rollingName,
+    mode,
+    lockUserId,
+    lockUserName,
+    lockHeldByOther,
+    nextStop,
     lines,
     cashInHand,
     emptiesInVan,
@@ -220,5 +403,7 @@ export const useTripStore = defineStore('trip', () => {
     confirmReturn,
     recordVisitDelivery,
     startNewTrip,
+    acquireLock,
+    releaseLock,
   }
 })

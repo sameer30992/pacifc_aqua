@@ -4,12 +4,14 @@ import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import CustomerCardChip from '@/components/CustomerCardChip.vue'
+import IosSelectField from '@/components/IosSelectField.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import TablePager from '@/components/TablePager.vue'
 import { customerInitials, avatarTone } from '@/utils/avatar'
 import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
 import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
+import { productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const customersStore = useCustomersStore()
@@ -48,6 +50,17 @@ const form = reactive({
   type: 'RETAIL',
   avatarPath: '',
 })
+const products = ref([])
+const dailyLines = ref([]) // { uid, productId, productName, qty }
+const showDailyPicker = ref(false)
+const dailyPickSelected = ref(new Set())
+let dailyLineUid = 0
+
+const typeOptions = [
+  { value: 'DEALER', label: 'Dealer' },
+  { value: 'RETAIL', label: 'Retail' },
+  { value: 'INSTITUTION', label: 'Institution' },
+]
 
 const pagerLabel = computed(() => {
   if (loading.value) return 'Loading customers…'
@@ -198,6 +211,102 @@ function onDocPointer(e) {
 function closeForm() {
   showForm.value = false
   error.value = ''
+  resetDailyPicker()
+}
+
+async function ensureProducts() {
+  if (products.value.length) return
+  try {
+    const { data } = await http.get('/products', { params: { activeOnly: true } })
+    products.value = data || []
+  } catch {
+    products.value = []
+  }
+}
+
+async function loadDailyLines(customerId) {
+  dailyLines.value = []
+  if (!customerId) return
+  try {
+    const { data } = await http.get(`/rollings/customers/${customerId}/daily-lines`)
+    dailyLines.value = (data || []).map((l) => ({
+      uid: `dl${++dailyLineUid}`,
+      productId: l.productId,
+      productName: l.productName || '',
+      qty: Math.max(1, Number(l.qty) || 1),
+    }))
+  } catch {
+    dailyLines.value = []
+  }
+}
+
+const availableDailyProducts = computed(() =>
+  products.value.filter((p) => !dailyLines.value.some((l) => Number(l.productId) === Number(p.id))),
+)
+
+const dailyAddLabel = computed(() =>
+  dailyLines.value.length ? '＋ Add another product' : '＋ Add product',
+)
+
+function productById(id) {
+  return products.value.find((p) => Number(p.id) === Number(id)) || null
+}
+
+function dailyProductLabel(line) {
+  const p = productById(line.productId)
+  return p?.name || line.productName || `#${line.productId}`
+}
+
+function dailyProductImage(line) {
+  const p = productById(line.productId)
+  return productIcon(p || { name: line.productName || dailyProductLabel(line) })
+}
+
+function stepDailyQty(line, delta) {
+  line.qty = Math.max(1, Number(line.qty || 1) + delta)
+}
+
+function removeDailyLine(uid) {
+  dailyLines.value = dailyLines.value.filter((l) => l.uid !== uid)
+}
+
+function toggleDailyPicker() {
+  if (!availableDailyProducts.value.length) return
+  showDailyPicker.value = !showDailyPicker.value
+  if (showDailyPicker.value) dailyPickSelected.value = new Set()
+}
+
+function toggleDailyPick(id) {
+  if (dailyLines.value.some((l) => Number(l.productId) === Number(id))) return
+  const next = new Set(dailyPickSelected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  dailyPickSelected.value = next
+}
+
+function cancelDailyPick() {
+  dailyPickSelected.value = new Set()
+  showDailyPicker.value = false
+}
+
+function confirmDailyPick() {
+  ;[...dailyPickSelected.value].forEach((productId) => {
+    if (dailyLines.value.some((l) => Number(l.productId) === Number(productId))) return
+    const p = productById(productId)
+    dailyLines.value.push({
+      uid: `dl${++dailyLineUid}`,
+      productId,
+      productName: p?.name || '',
+      qty: 1,
+    })
+  })
+  dailyPickSelected.value = new Set()
+  showDailyPicker.value = false
+}
+
+function resetDailyPicker() {
+  showDailyPicker.value = false
+  dailyPickSelected.value = new Set()
 }
 
 function openCreate() {
@@ -211,10 +320,13 @@ function openCreate() {
     avatarPath: '',
   })
   photoPreview.value = ''
+  dailyLines.value = []
+  resetDailyPicker()
+  ensureProducts()
   showForm.value = true
 }
 
-function openEdit(c) {
+async function openEdit(c) {
   closeMenus()
   Object.assign(form, {
     id: c.id,
@@ -225,6 +337,9 @@ function openEdit(c) {
     avatarPath: c.avatarPath || '',
   })
   photoPreview.value = c.avatarPath || ''
+  resetDailyPicker()
+  await ensureProducts()
+  await loadDailyLines(c.id)
   showForm.value = true
 }
 
@@ -272,12 +387,22 @@ async function save() {
       type: form.type,
       avatarPath: form.avatarPath || null,
     }
+    let customerId = form.id
     if (form.id) {
       const { data } = await http.put(`/customers/${form.id}`, payload)
       customersStore.upsert(data)
+      customerId = data.id
     } else {
       const { data } = await http.post('/customers', payload)
       customersStore.upsert(data)
+      customerId = data.id
+    }
+    if (customerId) {
+      await http.put(`/rollings/customers/${customerId}/daily-lines`, {
+        lines: dailyLines.value
+          .filter((l) => l.productId && Number(l.qty) > 0)
+          .map((l) => ({ productId: Number(l.productId), qty: Number(l.qty) })),
+      })
     }
     showForm.value = false
     await load()
@@ -532,41 +657,19 @@ onBeforeUnmount(() => {
           aria-modal="true"
           aria-labelledby="customerFormTitle"
         >
-          <div class="customer-form-body admin-form">
-            <div class="customer-form-top">
+          <div class="customer-form-head">
+            <div class="customer-form-head-copy">
               <h3 id="customerFormTitle">{{ form.id ? 'Edit customer' : 'Add customer' }}</h3>
-              <button type="button" class="modal-close-btn" aria-label="Close" @click="closeForm">×</button>
+              <p class="muted customer-form-sub">
+                {{ form.id ? 'Update details, photo & standing daily lines' : 'Name required · photo optional' }}
+              </p>
             </div>
+            <button type="button" class="modal-close-btn" aria-label="Close" @click="closeForm">×</button>
+          </div>
+
+          <div class="customer-form-body">
             <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
-            <div class="form-grid two">
-              <div class="form-field">
-                <label>Name <span class="req">*</span></label>
-                <input v-model="form.name" type="text" placeholder="Shop / farm name" />
-              </div>
-              <div class="form-field">
-                <label>Phone</label>
-                <input
-                  :value="form.phone"
-                  type="tel"
-                  inputmode="numeric"
-                  maxlength="10"
-                  placeholder="10-digit"
-                  @input="onPhoneInput"
-                />
-              </div>
-              <div class="form-field">
-                <label>City / Area</label>
-                <input v-model="form.cityArea" type="text" placeholder="Raipur" />
-              </div>
-              <div class="form-field">
-                <label>Type</label>
-                <select v-model="form.type">
-                  <option value="DEALER">Dealer</option>
-                  <option value="RETAIL">Retail</option>
-                  <option value="INSTITUTION">Institution</option>
-                </select>
-              </div>
-            </div>
+
             <div class="profile-photo-field">
               <label>Profile picture</label>
               <div class="profile-photo-row">
@@ -590,6 +693,154 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+
+            <div class="form-grid two">
+              <div class="form-field">
+                <label>Name <span class="req">*</span></label>
+                <input v-model="form.name" type="text" placeholder="Shop / farm name" />
+              </div>
+              <div class="form-field">
+                <label>Phone</label>
+                <input
+                  :value="form.phone"
+                  type="tel"
+                  inputmode="numeric"
+                  maxlength="10"
+                  placeholder="10-digit"
+                  @input="onPhoneInput"
+                />
+              </div>
+              <div class="form-field">
+                <label>City / Area</label>
+                <input v-model="form.cityArea" type="text" placeholder="Raipur" />
+              </div>
+              <div class="form-field">
+                <label>Type</label>
+                <IosSelectField
+                  v-model="form.type"
+                  :options="typeOptions"
+                  aria-label="Customer type"
+                  placeholder="Select type"
+                />
+              </div>
+            </div>
+
+            <div class="order-products-block customer-daily-block">
+              <div class="dm-head">
+                <label style="margin:0">Standing daily lines</label>
+                <span class="dm-bill">Lines <span>{{ dailyLines.length }}</span></span>
+              </div>
+              <p class="field-hint customer-daily-hint">
+                Used on Standard Daily Rolling stops · day orders auto-merge on top
+              </p>
+
+              <div v-if="dailyLines.length" class="dm-cols order-dm-cols">
+                <span class="dm-col-label dm-col-prod"><strong>Product</strong></span>
+                <span class="dm-col-label"><strong>Qty</strong></span>
+                <span class="dm-col-del" aria-hidden="true" />
+              </div>
+
+              <div
+                v-for="line in dailyLines"
+                :key="line.uid"
+                class="dm-row order-prod-line"
+              >
+                <div class="dm-prod">
+                  <span class="dm-prod-media">
+                    <img class="mobile-prod-icon" :src="dailyProductImage(line)" alt="" />
+                  </span>
+                  <span class="dm-prod-name">
+                    {{ dailyProductLabel(line) }}
+                    <small>₹{{ productById(line.productId)?.defaultRate ?? 0 }}</small>
+                  </span>
+                </div>
+                <div class="dm-qty">
+                  <div class="stepper">
+                    <button type="button" @click="stepDailyQty(line, -1)">−</button>
+                    <strong
+                      class="stepper-val"
+                      :aria-label="`${dailyProductLabel(line)} qty`"
+                    >{{ line.qty }}</strong>
+                    <button type="button" @click="stepDailyQty(line, 1)">+</button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="line-remove"
+                  title="Remove product"
+                  :aria-label="`Remove ${dailyProductLabel(line)}`"
+                  @click="removeDailyLine(line.uid)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
+                    />
+                  </svg>
+                </button>
+              </div>
+
+              <p v-if="!dailyLines.length" class="add-bill-empty">
+                No standing products yet · tap below to add
+              </p>
+
+              <button
+                v-if="availableDailyProducts.length && !showDailyPicker"
+                type="button"
+                class="btn btn-ghost btn-sm add-prod-btn"
+                @click="toggleDailyPicker"
+              >
+                {{ dailyAddLabel }}
+              </button>
+
+              <div v-if="showDailyPicker" class="prod-picker">
+                <div class="prod-picker-head">
+                  <p class="prod-picker-label">Tap to add products</p>
+                  <span class="prod-picker-count">{{ dailyLines.length }} on list</span>
+                </div>
+                <div class="prod-picker-grid">
+                  <button
+                    v-for="p in products"
+                    :key="p.id"
+                    type="button"
+                    class="prod-pick"
+                    :class="{
+                      'is-selected': dailyPickSelected.has(p.id),
+                      'is-used': dailyLines.some((l) => Number(l.productId) === Number(p.id)),
+                    }"
+                    :disabled="dailyLines.some((l) => Number(l.productId) === Number(p.id))"
+                    @click="toggleDailyPick(p.id)"
+                  >
+                    <span class="prod-pick-check" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="3"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          d="M5 13l4 4L19 7"
+                        />
+                      </svg>
+                    </span>
+                    <img class="mobile-prod-icon" :src="productIcon(p)" alt="" />
+                    <strong>{{ p.name }}</strong>
+                    <span>₹{{ p.defaultRate }}</span>
+                  </button>
+                </div>
+                <div class="prod-picker-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" @click="cancelDailyPick">Cancel</button>
+                  <button type="button" class="btn btn-primary btn-sm" @click="confirmDailyPick">
+                    {{ dailyPickSelected.size ? 'Done' : 'Close' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div class="form-actions">
               <button type="button" class="btn btn-ghost" @click="closeForm">Cancel</button>
               <button type="button" class="btn btn-primary" @click="save">Save customer</button>
@@ -609,27 +860,186 @@ onBeforeUnmount(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  background: #fff;
+  border: 1px solid rgba(124, 108, 240, 0.14);
+  box-shadow: 0 28px 64px rgba(76, 58, 160, 0.28);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.customer-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-shrink: 0;
+  padding: 0.9rem 1rem 0.75rem;
+  border-bottom: 1px solid rgba(124, 108, 240, 0.12);
+  background: #fff;
+}
+
+.customer-form-head-copy {
+  min-width: 0;
+}
+
+.customer-form-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink, #1e1a2e);
+  line-height: 1.25;
+}
+
+.customer-form-sub {
+  margin: 0.28rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.customer-form-head .modal-close-btn {
+  margin-top: 0.05rem;
 }
 
 .customer-form-body {
-  padding: 0.85rem 0.95rem 0.9rem;
+  margin: 0;
+  padding: 0.85rem 1rem 1rem;
   overflow: auto;
   min-height: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #fff;
 }
 
-.customer-form-top {
+.customer-form-body .profile-photo-field {
+  margin: 0 0 0.75rem;
+}
+
+.customer-daily-block {
+  margin-top: 0.7rem;
+  padding: 0.55rem 0.6rem 0.6rem;
+  border: 1px solid var(--glass-border, rgba(124, 108, 240, 0.14));
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.customer-daily-block .dm-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.65rem;
 }
 
-.customer-form-top h3 {
-  margin: 0;
-  font-size: 0.95rem;
+.customer-daily-block .dm-bill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+}
+
+.customer-daily-block .dm-bill span {
+  color: var(--primary, #7c6cf0);
   font-weight: 800;
-  color: var(--ink, #1e1a2e);
+}
+
+.customer-daily-hint {
+  margin: 0.2rem 0 0.45rem;
+  font-size: 0.72rem;
+}
+
+.customer-daily-block .dm-cols,
+.customer-daily-block .dm-row.order-prod-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.75rem 1.85rem;
+  gap: 0.35rem;
+  width: 100%;
+  align-items: center;
+}
+
+.customer-daily-block .dm-cols {
+  margin-bottom: 0.1rem;
+}
+
+.customer-daily-block .dm-col-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.62rem;
+  color: var(--muted, #6b6280);
+}
+
+.customer-daily-block .dm-col-label:not(.dm-col-prod) {
+  justify-self: center;
+  text-align: center;
+}
+
+.customer-daily-block .dm-row.order-prod-line {
+  padding: 0.35rem 0;
+  border-top: 1px solid rgba(124, 108, 240, 0.1);
+}
+
+.customer-daily-block .dm-prod {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.customer-daily-block .dm-prod-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--deep, #1e1a2e);
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.customer-daily-block .dm-prod-name small {
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+}
+
+.customer-daily-block .mobile-prod-icon {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+
+.customer-daily-block .dm-qty {
+  justify-self: center;
+}
+
+.customer-daily-block .order-prod-line .line-remove {
+  justify-self: end;
+  border: 0;
+  background: transparent;
+  color: #be123c;
+  cursor: pointer;
+  padding: 0.2rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+.customer-daily-block .order-prod-line .line-remove svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.customer-daily-block .prod-picker-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.customer-daily-block .add-prod-btn {
+  margin-top: 0.35rem;
+}
+
+.customer-daily-block .add-bill-empty {
+  margin: 0.35rem 0;
+  font-size: 0.75rem;
+  color: var(--muted, #6b6280);
 }
 
 .profile-photo-preview.has-img {

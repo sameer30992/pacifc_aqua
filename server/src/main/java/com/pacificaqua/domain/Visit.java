@@ -31,6 +31,12 @@ public class Visit {
   @Column(name = "plant_trip_id")
   private Long plantTripId;
 
+  @Column(name = "rolling_id")
+  private Long rollingId;
+
+  @Column(name = "rolling_session_id")
+  private Long rollingSessionId;
+
   @Column(name = "billed_invoice_id")
   private Long billedInvoiceId;
 
@@ -103,6 +109,10 @@ public class Visit {
   public void setHelperId(Long helperId) { this.helperId = helperId; }
   public Long getPlantTripId() { return plantTripId; }
   public void setPlantTripId(Long plantTripId) { this.plantTripId = plantTripId; }
+  public Long getRollingId() { return rollingId; }
+  public void setRollingId(Long rollingId) { this.rollingId = rollingId; }
+  public Long getRollingSessionId() { return rollingSessionId; }
+  public void setRollingSessionId(Long rollingSessionId) { this.rollingSessionId = rollingSessionId; }
   public Long getBilledInvoiceId() { return billedInvoiceId; }
   public void setBilledInvoiceId(Long billedInvoiceId) { this.billedInvoiceId = billedInvoiceId; }
   public Instant getVisitAt() { return visitAt; }

@@ -1,0 +1,714 @@
+package com.pacificaqua.rolling;
+
+import com.pacificaqua.auth.SecurityUtils;
+import com.pacificaqua.auth.UserPrincipal;
+import com.pacificaqua.common.ApiException;
+import com.pacificaqua.common.TextSanitizer;
+import com.pacificaqua.domain.*;
+import com.pacificaqua.domain.enums.OrderStatus;
+import com.pacificaqua.domain.enums.RollingSessionStatus;
+import com.pacificaqua.domain.enums.RollingType;
+import com.pacificaqua.domain.enums.UserRole;
+import com.pacificaqua.repo.*;
+import com.pacificaqua.rolling.RollingDtos.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.*;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class RollingService {
+  private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
+
+  private final RollingRepository rollings;
+  private final RollingStopRepository stops;
+  private final RollingCrewRepository crews;
+  private final RollingSessionRepository sessions;
+  private final CustomerDailyLineRepository dailyLines;
+  private final CustomerRepository customers;
+  private final UserRepository users;
+  private final ProductRepository products;
+  private final OrderRepository orders;
+  private final VisitRepository visits;
+
+  public RollingService(
+      RollingRepository rollings,
+      RollingStopRepository stops,
+      RollingCrewRepository crews,
+      RollingSessionRepository sessions,
+      CustomerDailyLineRepository dailyLines,
+      CustomerRepository customers,
+      UserRepository users,
+      ProductRepository products,
+      OrderRepository orders,
+      VisitRepository visits) {
+    this.rollings = rollings;
+    this.stops = stops;
+    this.crews = crews;
+    this.sessions = sessions;
+    this.dailyLines = dailyLines;
+    this.customers = customers;
+    this.users = users;
+    this.products = products;
+    this.orders = orders;
+    this.visits = visits;
+  }
+
+  private LocalDate today() {
+    return LocalDate.now(ZONE);
+  }
+
+  @Transactional(readOnly = true)
+  public List<RollingSummaryResponse> list() {
+    requireDeskOrField();
+    return rollings.findByActiveTrueOrderByNameAsc().stream().map(this::toSummary).toList();
+  }
+
+  @Transactional(readOnly = true)
+  public RollingDetailResponse get(Long id) {
+    requireDeskOrField();
+    Rolling r = requireRolling(id);
+    assertCanView(r);
+    return toDetail(r, today());
+  }
+
+  @Transactional
+  public RollingDetailResponse create(UpsertRollingRequest req) {
+    requireDesk();
+    Rolling r = new Rolling();
+    applyRollingFields(r, req);
+    assertUniqueName(r.getName(), null);
+    r = rollings.save(r);
+    if (req.crew() != null) {
+      saveCrew(r.getId(), null, req.crew());
+    } else if (r.getType() == RollingType.STANDARD_DAILY || r.getType() == RollingType.NEW_ORDERS) {
+      throw ApiException.badRequest("Driver is required");
+    }
+    if (r.getType() == RollingType.NEW_ORDERS) {
+      populateLeftoverStops(r);
+    } else if (req.stops() != null) {
+      replaceStops(r.getId(), req.stops());
+    }
+    return toDetail(r, today());
+  }
+
+  @Transactional
+  public RollingDetailResponse update(Long id, UpsertRollingRequest req) {
+    requireDesk();
+    Rolling r = requireRolling(id);
+    applyRollingFields(r, req);
+    assertUniqueName(r.getName(), id);
+    rollings.save(r);
+    if (req.crew() != null) {
+      saveCrew(r.getId(), r.getType() == RollingType.NEW_ORDERS ? r.getForDate() : null, req.crew());
+    }
+    if (req.stops() != null) {
+      replaceStops(r.getId(), req.stops());
+    }
+    return toDetail(r, today());
+  }
+
+  @Transactional
+  public void delete(Long id) {
+    requireDesk();
+    Rolling r = requireRolling(id);
+    if (!r.isActive()) {
+      return;
+    }
+    if (sessions
+        .findFirstByRollingIdAndStatusOrderByStartedAtDesc(id, RollingSessionStatus.LOADED)
+        .isPresent()) {
+      throw ApiException.conflict("Close today’s van session before deleting this rolling");
+    }
+    r.setActive(false);
+    rollings.save(r);
+  }
+
+  @Transactional
+  public RollingDetailResponse refreshLeftoverOrders(Long id) {
+    requireDesk();
+    Rolling r = requireRolling(id);
+    if (r.getType() != RollingType.NEW_ORDERS) {
+      throw ApiException.badRequest("Only New Orders Rolling can refresh leftover orders");
+    }
+    stops.deleteByRollingId(r.getId());
+    populateLeftoverStops(r);
+    return toDetail(r, today());
+  }
+
+  @Transactional
+  public RollingDetailResponse reorderStops(Long id, ReorderStopsRequest req) {
+    requireDesk();
+    Rolling r = requireRolling(id);
+    List<RollingStop> existing = stops.findByRollingIdOrderBySortOrderAscIdAsc(id);
+    Map<Long, RollingStop> byId = existing.stream().collect(Collectors.toMap(RollingStop::getId, s -> s));
+    int i = 0;
+    for (Long stopId : req.stopIdsInOrder()) {
+      RollingStop s = byId.get(stopId);
+      if (s == null) throw ApiException.badRequest("Unknown stop id " + stopId);
+      s.setSortOrder(i++);
+    }
+    return toDetail(r, today());
+  }
+
+  @Transactional
+  public SessionResponse loadSession(Long rollingId, LoadSessionRequest req) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    Rolling r = requireRolling(rollingId);
+    assertCrewMember(r, me.getId());
+    LocalDate day = req.sessionDate() != null ? req.sessionDate() : today();
+    RollingSession session =
+        sessions
+            .findByRollingIdAndSessionDate(rollingId, day)
+            .orElseGet(
+                () -> {
+                  RollingSession s = new RollingSession();
+                  s.setRollingId(rollingId);
+                  s.setSessionDate(day);
+                  s.setStatus(RollingSessionStatus.LOADED);
+                  s.setStartedAt(Instant.now());
+                  return s;
+                });
+    boolean reopeningClosed = session.getStatus() == RollingSessionStatus.CLOSED;
+    if (reopeningClosed) {
+      // Fresh trip after plant return — stock was already reconciled on close.
+      session.setClosedAt(null);
+      session.setStatus(RollingSessionStatus.LOADED);
+      session.setStartedAt(Instant.now());
+      session.setLoadLockUserId(null);
+      session.setLoadLockHeldAt(null);
+    } else {
+      assertCanEditLoad(session, me.getId());
+      Map<Long, Integer> previousLifted = new HashMap<>();
+      for (RollingSessionLine existing : session.getLines()) {
+        previousLifted.merge(existing.getProductId(), existing.getQtyLifted(), Integer::sum);
+      }
+      // Put previous lift back so re-load can re-validate against plant stock.
+      for (Map.Entry<Long, Integer> e : previousLifted.entrySet()) {
+        if (e.getValue() <= 0) continue;
+        products
+            .findById(e.getKey())
+            .ifPresent(p -> p.setStock((p.getStock() == null ? 0 : p.getStock()) + e.getValue()));
+      }
+    }
+
+    Map<Long, Integer> newLifted = new LinkedHashMap<>();
+    for (SessionLineRequest line : req.lines()) {
+      if (line.qtyLifted() == null || line.qtyLifted() < 0) {
+        throw ApiException.badRequest("qtyLifted must be >= 0");
+      }
+      if (line.qtyLifted() == 0) continue;
+      newLifted.merge(line.productId(), line.qtyLifted(), Integer::sum);
+    }
+    if (newLifted.isEmpty()) {
+      throw ApiException.badRequest("Add at least one product qty");
+    }
+    for (Map.Entry<Long, Integer> e : newLifted.entrySet()) {
+      Product product =
+          products.findById(e.getKey()).orElseThrow(() -> ApiException.notFound("Product not found"));
+      int left = product.getStock() == null ? 0 : Math.max(0, product.getStock());
+      if (e.getValue() > left) {
+        throw ApiException.badRequest(
+            left <= 0
+                ? product.getName() + " is out of stock at plant"
+                : "Only " + left + " " + product.getName() + " in plant stock");
+      }
+    }
+
+    // Replace lines: flush deletes first so uq_rsl_product (session_id, product_id) is free.
+    session.getLines().clear();
+    if (session.getId() != null) {
+      sessions.saveAndFlush(session);
+    }
+    for (SessionLineRequest line : req.lines()) {
+      if (line.qtyLifted() == null || line.qtyLifted() <= 0) continue;
+      Product product =
+          products
+              .findById(line.productId())
+              .orElseThrow(() -> ApiException.notFound("Product not found"));
+      RollingSessionLine l = new RollingSessionLine();
+      l.setProductId(line.productId());
+      l.setQtyLifted(line.qtyLifted());
+      l.setQtyDelivered(line.qtyDelivered() == null ? 0 : line.qtyDelivered());
+      l.setQtyReturnedFull(line.qtyReturnedFull() == null ? 0 : line.qtyReturnedFull());
+      l.setQtyEmpties(line.qtyEmpties() == null ? 0 : line.qtyEmpties());
+      l.setVarianceNote(line.varianceNote());
+      session.addLine(l);
+      product.setStock(Math.max(0, (product.getStock() == null ? 0 : product.getStock()) - line.qtyLifted()));
+    }
+    session.setNotes(req.notes());
+    session.setLoadLockUserId(me.getId());
+    session.setLoadLockHeldAt(Instant.now());
+    session.setStatus(RollingSessionStatus.LOADED);
+    if (session.getStartedAt() == null) {
+      session.setStartedAt(Instant.now());
+    }
+    return toSession(sessions.save(session));
+  }
+
+  @Transactional
+  public SessionResponse acquireLoadLock(Long sessionId) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    RollingSession session = requireSession(sessionId);
+    assertCrewMember(requireRolling(session.getRollingId()), me.getId());
+    if (session.getStatus() == RollingSessionStatus.CLOSED) {
+      throw ApiException.conflict("Session closed");
+    }
+    Long holder = session.getLoadLockUserId();
+    if (holder != null && !holder.equals(me.getId())) {
+      String name = users.findById(holder).map(User::getName).orElse("Partner");
+      throw ApiException.conflict(name + " is editing van load");
+    }
+    session.setLoadLockUserId(me.getId());
+    session.setLoadLockHeldAt(Instant.now());
+    return toSession(sessions.save(session));
+  }
+
+  @Transactional
+  public SessionResponse releaseLoadLock(Long sessionId) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    RollingSession session = requireSession(sessionId);
+    assertCrewMember(requireRolling(session.getRollingId()), me.getId());
+    if (session.getLoadLockUserId() != null && !session.getLoadLockUserId().equals(me.getId())) {
+      throw ApiException.forbidden("Only the lock holder can release");
+    }
+    session.setLoadLockUserId(null);
+    session.setLoadLockHeldAt(null);
+    return toSession(sessions.save(session));
+  }
+
+  @Transactional
+  public SessionResponse closeSession(Long sessionId, CloseSessionRequest req) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    RollingSession session = requireSession(sessionId);
+    assertCrewMember(requireRolling(session.getRollingId()), me.getId());
+    if (session.getStatus() == RollingSessionStatus.CLOSED) {
+      throw ApiException.conflict("Already closed");
+    }
+    Map<Long, RollingSessionLine> byProduct =
+        session.getLines().stream().collect(Collectors.toMap(RollingSessionLine::getProductId, l -> l, (a, b) -> a));
+    for (SessionLineRequest line : req.lines()) {
+      RollingSessionLine l = byProduct.get(line.productId());
+      if (l == null) {
+        l = new RollingSessionLine();
+        l.setProductId(line.productId());
+        l.setQtyLifted(line.qtyLifted() == null ? 0 : line.qtyLifted());
+        session.addLine(l);
+      }
+      if (line.qtyReturnedFull() != null) l.setQtyReturnedFull(line.qtyReturnedFull());
+      if (line.qtyEmpties() != null) l.setQtyEmpties(line.qtyEmpties());
+      if (line.qtyDelivered() != null) l.setQtyDelivered(line.qtyDelivered());
+      l.setVarianceNote(line.varianceNote());
+    }
+    for (RollingSessionLine l : session.getLines()) {
+      int returned = l.getQtyReturnedFull();
+      if (returned <= 0) continue;
+      products
+          .findById(l.getProductId())
+          .ifPresent(
+              product ->
+                  product.setStock(
+                      (product.getStock() == null ? 0 : product.getStock()) + returned));
+    }
+    session.setNotes(req.notes());
+    session.setStatus(RollingSessionStatus.CLOSED);
+    session.setClosedAt(Instant.now());
+    session.setLoadLockUserId(null);
+    session.setLoadLockHeldAt(null);
+    return toSession(sessions.save(session));
+  }
+
+  /** Open LOADED session for a crew member today, if any. */
+  @Transactional(readOnly = true)
+  public Optional<RollingSession> findOpenSessionForUser(Long userId) {
+    LocalDate day = today();
+    List<RollingCrew> mine = crews.findByUserForDay(userId, day);
+    if (mine.isEmpty()) return Optional.empty();
+    RollingCrew crew = resolveCrewPreference(mine, day);
+    if (crew == null) return Optional.empty();
+    Rolling rolling = rollings.findById(crew.getRollingId()).orElse(null);
+    if (rolling == null || !rolling.isActive()) return Optional.empty();
+    return sessions
+        .findByRollingIdAndSessionDate(crew.getRollingId(), day)
+        .filter(s -> s.getStatus() == RollingSessionStatus.LOADED);
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<NextStopResponse> nextStopForMe() {
+    UserPrincipal me = SecurityUtils.requireUser();
+    LocalDate day = today();
+    List<RollingCrew> mine = crews.findByUserForDay(me.getId(), day);
+    if (mine.isEmpty()) return Optional.empty();
+    RollingCrew crew = resolveCrewPreference(mine, day);
+    Rolling r = requireRolling(crew.getRollingId());
+    if (!r.isActive()) return Optional.empty();
+    assertCanView(r);
+    RollingSession open =
+        sessions.findFirstByRollingIdAndStatusOrderByStartedAtDesc(r.getId(), RollingSessionStatus.LOADED).orElse(null);
+    List<RollingStop> queue = stops.findByRollingIdOrderBySortOrderAscIdAsc(r.getId());
+    Set<Long> visited = visitedCustomerIds(r.getId(), day);
+    RollingStop next = null;
+    for (RollingStop s : queue) {
+      if (!visited.contains(s.getCustomerId())) {
+        next = s;
+        break;
+      }
+    }
+    if (next == null) {
+      return Optional.of(
+          new NextStopResponse(
+              r.getId(),
+              r.getName(),
+              null,
+              0,
+              0,
+              queue.size(),
+              null,
+              null,
+              null,
+              List.of(),
+              open == null ? null : toSession(open)));
+    }
+    int remaining = (int) queue.stream().filter(s -> !visited.contains(s.getCustomerId())).count();
+    Customer c =
+        customers.findById(next.getCustomerId()).orElseThrow(() -> ApiException.notFound("Customer not found"));
+    List<DailyLineResponse> products = effectiveProducts(c.getId(), day);
+    return Optional.of(
+        new NextStopResponse(
+            r.getId(),
+            r.getName(),
+            next.getId(),
+            next.getSortOrder(),
+            remaining,
+            queue.size(),
+            c.getId(),
+            c.getName(),
+            c.getPhone(),
+            products,
+            open == null ? null : toSession(open)));
+  }
+
+  @Transactional
+  public List<DailyLineResponse> setCustomerDailyLines(Long customerId, SetDailyLinesRequest req) {
+    requireDesk();
+    customers.findById(customerId).orElseThrow(() -> ApiException.notFound("Customer not found"));
+    dailyLines.deleteByCustomerId(customerId);
+    if (req.lines() != null) {
+      for (DailyLineRequest line : req.lines()) {
+        if (line.qty() == null || line.qty() <= 0) continue;
+        products.findById(line.productId()).orElseThrow(() -> ApiException.notFound("Product not found"));
+        CustomerDailyLine d = new CustomerDailyLine();
+        d.setCustomerId(customerId);
+        d.setProductId(line.productId());
+        d.setQty(line.qty());
+        dailyLines.save(d);
+      }
+    }
+    return standingDaily(customerId);
+  }
+
+  @Transactional(readOnly = true)
+  public List<DailyLineResponse> getCustomerDailyLines(Long customerId) {
+    requireDeskOrField();
+    customers.findById(customerId).orElseThrow(() -> ApiException.notFound("Customer not found"));
+    return standingDaily(customerId);
+  }
+
+  /** Effective products for a stop on a date = standing daily + pending order lines (auto-merge). */
+  @Transactional(readOnly = true)
+  public List<DailyLineResponse> effectiveProducts(Long customerId, LocalDate day) {
+    Map<Long, Integer> qty = new LinkedHashMap<>();
+    Map<Long, String> names = new HashMap<>();
+    for (CustomerDailyLine d : dailyLines.findByCustomerIdOrderByIdAsc(customerId)) {
+      qty.merge(d.getProductId(), d.getQty(), Integer::sum);
+    }
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    List<Order> dayOrders =
+        orders.search(OrderStatus.PENDING, null, customerId, false, from, to);
+    dayOrders.addAll(orders.search(OrderStatus.DELAYED, null, customerId, false, from, to));
+    for (Order o : dayOrders) {
+      if (o.getLines() == null) continue;
+      for (OrderLine ol : o.getLines()) {
+        qty.merge(ol.getProductId(), ol.getQty(), Integer::sum);
+      }
+    }
+    for (Long pid : qty.keySet()) {
+      products.findById(pid).ifPresent(p -> names.put(pid, p.getName()));
+    }
+    return qty.entrySet().stream()
+        .map(e -> new DailyLineResponse(e.getKey(), names.getOrDefault(e.getKey(), "#" + e.getKey()), e.getValue()))
+        .toList();
+  }
+
+  private void populateLeftoverStops(Rolling r) {
+    LocalDate day = r.getForDate() != null ? r.getForDate() : today();
+    Set<Long> onStandard = new HashSet<>(stops.findCustomerIdsOnActiveStandardDaily());
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    List<Order> pending = new ArrayList<>();
+    pending.addAll(orders.search(OrderStatus.PENDING, null, null, false, from, to));
+    pending.addAll(orders.search(OrderStatus.DELAYED, null, null, false, from, to));
+    LinkedHashSet<Long> customerIds = new LinkedHashSet<>();
+    for (Order o : pending) {
+      if (!onStandard.contains(o.getCustomerId())) {
+        customerIds.add(o.getCustomerId());
+      }
+    }
+    int i = 0;
+    for (Long customerId : customerIds) {
+      RollingStop s = new RollingStop();
+      s.setRollingId(r.getId());
+      s.setCustomerId(customerId);
+      s.setSortOrder(i++);
+      stops.save(s);
+    }
+  }
+
+  private void replaceStops(Long rollingId, List<StopRequest> reqStops) {
+    stops.deleteByRollingId(rollingId);
+    if (reqStops == null || reqStops.isEmpty()) return;
+    LinkedHashSet<Long> seen = new LinkedHashSet<>();
+    int i = 0;
+    for (StopRequest sr : reqStops) {
+      if (sr.customerId() == null || !seen.add(sr.customerId())) continue;
+      customers.findById(sr.customerId()).orElseThrow(() -> ApiException.notFound("Customer not found"));
+      RollingStop s = new RollingStop();
+      s.setRollingId(rollingId);
+      s.setCustomerId(sr.customerId());
+      s.setSortOrder(sr.sortOrder() != null ? sr.sortOrder() : i);
+      stops.save(s);
+      i++;
+    }
+  }
+
+  private void saveCrew(Long rollingId, LocalDate effectiveDate, CrewRequest crew) {
+    if (crew.driverUserId() == null) {
+      throw ApiException.badRequest("Driver is required");
+    }
+    User driver =
+        users.findById(crew.driverUserId()).orElseThrow(() -> ApiException.notFound("Driver not found"));
+    if (!driver.getRole().isFieldStaff()
+        && driver.getRole() != UserRole.ADMIN
+        && driver.getRole() != UserRole.SUPERADMIN) {
+      throw ApiException.badRequest("Driver must be Field staff");
+    }
+    if (crew.helperUserId() != null) {
+      if (crew.helperUserId().equals(crew.driverUserId())) {
+        throw ApiException.badRequest("Helper must be different from driver");
+      }
+      users.findById(crew.helperUserId()).orElseThrow(() -> ApiException.notFound("Helper not found"));
+    }
+    RollingCrew row =
+        effectiveDate == null
+            ? crews.findByRollingIdAndEffectiveDateIsNull(rollingId).orElseGet(RollingCrew::new)
+            : crews.findByRollingIdAndEffectiveDate(rollingId, effectiveDate).orElseGet(RollingCrew::new);
+    row.setRollingId(rollingId);
+    row.setEffectiveDate(effectiveDate);
+    row.setDriverUserId(crew.driverUserId());
+    row.setHelperUserId(crew.helperUserId());
+    crews.save(row);
+  }
+
+  private void applyRollingFields(Rolling r, UpsertRollingRequest req) {
+    r.setName(TextSanitizer.cleanRequired(req.name(), "Rolling name"));
+    r.setType(req.type());
+    if (req.type() == RollingType.STANDARD_DAILY) {
+      r.setRepeatDaily(req.repeatDaily() == null || req.repeatDaily());
+      r.setForDate(null);
+    } else {
+      r.setRepeatDaily(false);
+      LocalDate forDate = req.forDate() != null ? req.forDate() : today();
+      r.setForDate(forDate);
+    }
+    if (req.active() != null) r.setActive(req.active());
+  }
+
+  private void assertUniqueName(String name, Long excludeId) {
+    boolean taken =
+        excludeId == null
+            ? rollings.existsByActiveTrueAndNameIgnoreCase(name)
+            : rollings.existsByActiveTrueAndNameIgnoreCaseAndIdNot(name, excludeId);
+    if (taken) {
+      throw ApiException.conflict("Rolling name already in use");
+    }
+  }
+
+  private Rolling requireRolling(Long id) {
+    return rollings.findById(id).orElseThrow(() -> ApiException.notFound("Rolling not found"));
+  }
+
+  private RollingSession requireSession(Long id) {
+    return sessions.findById(id).orElseThrow(() -> ApiException.notFound("Session not found"));
+  }
+
+  private void requireDesk() {
+    UserPrincipal me = SecurityUtils.requireUser();
+    if (me.getRole() == UserRole.HELPER) {
+      throw ApiException.forbidden("Desk only");
+    }
+  }
+
+  private void requireDeskOrField() {
+    SecurityUtils.requireUser();
+  }
+
+  private void assertCanView(Rolling r) {
+    UserPrincipal me = SecurityUtils.requireUser();
+    if (me.getRole() != UserRole.HELPER) return;
+    assertCrewMember(r, me.getId());
+  }
+
+  private void assertCrewMember(Rolling r, Long userId) {
+    LocalDate day = r.getType() == RollingType.NEW_ORDERS && r.getForDate() != null ? r.getForDate() : today();
+    RollingCrew crew = resolveCrew(r.getId(), day);
+    if (crew == null
+        || (!userId.equals(crew.getDriverUserId())
+            && (crew.getHelperUserId() == null || !userId.equals(crew.getHelperUserId())))) {
+      throw ApiException.forbidden("Not assigned to this rolling");
+    }
+  }
+
+  private void assertCanEditLoad(RollingSession session, Long userId) {
+    Long holder = session.getLoadLockUserId();
+    if (holder != null && !holder.equals(userId)) {
+      String name = users.findById(holder).map(User::getName).orElse("Partner");
+      throw ApiException.conflict(name + " is editing van load");
+    }
+  }
+
+  private RollingCrew resolveCrew(Long rollingId, LocalDate day) {
+    List<RollingCrew> list = crews.findCrewCandidates(rollingId, day);
+    return resolveCrewPreference(list, day);
+  }
+
+  private RollingCrew resolveCrewPreference(List<RollingCrew> list, LocalDate day) {
+    return list.stream()
+        .filter(c -> day.equals(c.getEffectiveDate()))
+        .findFirst()
+        .orElseGet(() -> list.stream().filter(c -> c.getEffectiveDate() == null).findFirst().orElse(null));
+  }
+
+  private Set<Long> visitedCustomerIds(Long rollingId, LocalDate day) {
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    return new HashSet<>(visits.findVisitedCustomerIdsForRolling(rollingId, from, to));
+  }
+
+  private List<DailyLineResponse> standingDaily(Long customerId) {
+    Map<Long, String> names = new HashMap<>();
+    List<CustomerDailyLine> lines = dailyLines.findByCustomerIdOrderByIdAsc(customerId);
+    for (CustomerDailyLine d : lines) {
+      products.findById(d.getProductId()).ifPresent(p -> names.put(p.getId(), p.getName()));
+    }
+    return lines.stream()
+        .map(
+            d ->
+                new DailyLineResponse(
+                    d.getProductId(), names.getOrDefault(d.getProductId(), "#" + d.getProductId()), d.getQty()))
+        .toList();
+  }
+
+  private CrewResponse toCrew(Long rollingId, LocalDate day) {
+    RollingCrew c = resolveCrew(rollingId, day);
+    if (c == null) return new CrewResponse(null, null, null, null);
+    String driverName = users.findById(c.getDriverUserId()).map(User::getName).orElse(null);
+    String helperName =
+        c.getHelperUserId() == null
+            ? null
+            : users.findById(c.getHelperUserId()).map(User::getName).orElse(null);
+    return new CrewResponse(c.getDriverUserId(), driverName, c.getHelperUserId(), helperName);
+  }
+
+  private RollingSummaryResponse toSummary(Rolling r) {
+    LocalDate day = today();
+    List<RollingStop> queue = stops.findByRollingIdOrderBySortOrderAscIdAsc(r.getId());
+    Set<Long> visited = visitedCustomerIds(r.getId(), day);
+    int done = (int) queue.stream().filter(s -> visited.contains(s.getCustomerId())).count();
+    RollingSession session = sessions.findByRollingIdAndSessionDate(r.getId(), day).orElse(null);
+    return new RollingSummaryResponse(
+        r.getId(),
+        r.getName(),
+        r.getType(),
+        r.isRepeatDaily(),
+        r.getForDate(),
+        r.isActive(),
+        toCrew(r.getId(), day),
+        queue.size(),
+        done,
+        queue.size() - done,
+        session == null ? null : session.getStatus().name());
+  }
+
+  private RollingDetailResponse toDetail(Rolling r, LocalDate day) {
+    List<RollingStop> queue = stops.findByRollingIdOrderBySortOrderAscIdAsc(r.getId());
+    Set<Long> visited = visitedCustomerIds(r.getId(), day);
+    List<StopResponse> stopDtos = new ArrayList<>();
+    for (RollingStop s : queue) {
+      Customer c = customers.findById(s.getCustomerId()).orElse(null);
+      stopDtos.add(
+          new StopResponse(
+              s.getId(),
+              s.getCustomerId(),
+              c == null ? null : c.getName(),
+              c == null ? null : c.getPhone(),
+              c == null ? null : c.getAvatarPath(),
+              c == null ? null : c.getCityArea(),
+              c == null ? null : c.getCardNo(),
+              s.getSortOrder(),
+              standingDaily(s.getCustomerId()),
+              effectiveProducts(s.getCustomerId(), day),
+              visited.contains(s.getCustomerId())));
+    }
+    RollingSession session = sessions.findByRollingIdAndSessionDate(r.getId(), day).orElse(null);
+    return new RollingDetailResponse(
+        r.getId(),
+        r.getName(),
+        r.getType(),
+        r.isRepeatDaily(),
+        r.getForDate(),
+        r.isActive(),
+        toCrew(r.getId(), day),
+        stopDtos,
+        session == null ? null : toSession(session));
+  }
+
+  private SessionResponse toSession(RollingSession s) {
+    Map<Long, String> names = new HashMap<>();
+    for (RollingSessionLine l : s.getLines()) {
+      products.findById(l.getProductId()).ifPresent(p -> names.put(p.getId(), p.getName()));
+    }
+    String lockName =
+        s.getLoadLockUserId() == null
+            ? null
+            : users.findById(s.getLoadLockUserId()).map(User::getName).orElse(null);
+    List<SessionLineResponse> lines =
+        s.getLines().stream()
+            .map(
+                l ->
+                    new SessionLineResponse(
+                        l.getProductId(),
+                        names.getOrDefault(l.getProductId(), "#" + l.getProductId()),
+                        l.getQtyLifted(),
+                        l.getQtyDelivered(),
+                        l.getQtyReturnedFull(),
+                        l.getQtyEmpties(),
+                        l.getVarianceNote()))
+            .toList();
+    return new SessionResponse(
+        s.getId(),
+        s.getRollingId(),
+        s.getSessionDate(),
+        s.getStatus(),
+        s.getStartedAt(),
+        s.getClosedAt(),
+        s.getNotes(),
+        s.getLoadLockUserId(),
+        lockName,
+        s.getLoadLockHeldAt(),
+        lines);
+  }
+}

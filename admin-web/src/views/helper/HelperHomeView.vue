@@ -187,11 +187,27 @@ onMounted(async () => {
     <article class="trip-card">
       <div class="trip-top">
         <div class="trip-title">
-          <small>{{ t('todayTrip') }}</small>
+          <small>{{ trip.rollingName || t('todayTrip') }}</small>
           <strong id="tripStatusLabel">{{ statusLabel }}</strong>
         </div>
         <button type="button" class="btn-mini" @click="tripAction">{{ tripBtnLabel }}</button>
       </div>
+      <p v-if="trip.lockHeldByOther" class="muted" style="margin: 0.35rem 0 0; font-size: 0.78rem">
+        {{ trip.lockUserName || 'Partner' }} is editing van load
+      </p>
+      <p
+        v-if="trip.nextStop && trip.state === 'loaded'"
+        class="muted"
+        style="margin: 0.35rem 0 0; font-size: 0.78rem"
+      >
+        <template v-if="trip.nextStop.customerId">
+          Next · {{ trip.nextStop.customerName }}
+          · {{ trip.nextStop.remainingStops }}/{{ trip.nextStop.totalStops }} left
+        </template>
+        <template v-else>
+          Queue done · {{ trip.nextStop.totalStops || 0 }} stops
+        </template>
+      </p>
       <div class="trip-steps" aria-label="Trip steps">
         <button
           type="button"

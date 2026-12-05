@@ -37,7 +37,7 @@
             <div class="phone-brand">
               <img class="phone-brand-logo" src="assets/brand/pacific-aqua-logo.png" alt="Pacific Aqua" width="36" height="36" />
               <div class="phone-brand-text">
-                <small>Pacific Aqua · Route A</small>
+                <small>Pacific Aqua · Rolling 1 · North</small>
                 <strong id="greeting">Namaste, Tikesh</strong>
               </div>
             </div>
@@ -70,7 +70,7 @@
               <div class="login-card">
                 <img class="login-brand-logo" src="assets/brand/pacific-aqua-logo.png" alt="Pacific Aqua" width="64" height="64" />
                 <h2 data-i18n="loginTitle">Sign in</h2>
-                <p class="sub" data-i18n="loginSub">Helper · mobile</p>
+                <p class="sub" data-i18n="loginSub">Field staff · mobile</p>
                 <div class="field form-field" style="padding:0;background:transparent;margin:0 0 0.45rem;border:0;box-shadow:none">
                   <label for="mobileLoginUser" data-i18n="phoneEmail">Phone or email</label>
                   <input id="mobileLoginUser" type="text" value="9876504455" autocomplete="username" />
@@ -88,35 +88,50 @@
               <div class="trip-card" id="tripCard">
                 <div class="trip-top">
                   <div>
-                    <small data-i18n="todayTrip">Today’s trip</small>
-                    <strong id="tripStatusLabel">On route · Trip #12</strong>
+                    <small data-i18n="todayTrip">Today’s rolling</small>
+                    <strong id="tripStatusLabel">On route · Rolling 1 · North</strong>
+                    <div class="muted" style="font-size:0.7rem;margin-top:0.15rem" data-i18n="duoPartner">You (Driver) · Himanshu (Helper, optional)</div>
                   </div>
                   <button type="button" class="btn-mini" id="tripActionBtn" onclick="tripAction()">Return</button>
                 </div>
-                <div class="trip-steps" aria-label="Trip steps">
+                <div class="trip-steps" aria-label="Rolling steps">
                   <button type="button" class="trip-step" id="stepLoadBtn" onclick="showScreen('plant-out')"><span>1</span><small data-i18n="stepLoad">Load</small></button>
                   <span class="trip-step-line" id="tripLine12" aria-hidden="true"></span>
                   <button type="button" class="trip-step" id="stepDeliverBtn" onclick="startVisit()"><span>2</span><small data-i18n="stepDeliver">Deliver</small></button>
                   <span class="trip-step-line" id="tripLine23" aria-hidden="true"></span>
                   <button type="button" class="trip-step" id="stepReturnBtn" onclick="showScreen('plant-in')"><span>3</span><small data-i18n="stepReturn">Return</small></button>
                 </div>
+                <div class="queue-progress" aria-label="Queue progress">
+                  <span data-i18n="queueProgress">Queue</span>
+                  <strong>8 / 12</strong>
+                  <small class="muted" data-i18n="nextStopHint">Next: A R Traders · jar ×2 · chilled ×1</small>
+                </div>
                 <div class="van-stock" id="vanStockMini">
                   <div><span data-i18n="vanFull">Van full left</span><strong>18 jar · 7 ch</strong></div>
                   <div><span data-i18n="vanEmpty">Empties in van</span><strong>22</strong></div>
                   <div><span data-i18n="vanCash">Cash in hand</span><strong>₹2,140</strong></div>
                 </div>
+                <p class="van-lock-banner" id="vanLockBannerHome" hidden>
+                  <span data-i18n="vanLockWarn">Himanshu is editing van load — wait or ask them to finish</span>
+                </p>
               </div>
               <div class="stats">
-                <div class="stat"><span data-i18n="visits">Visits</span><strong>6</strong></div>
+                <div class="stat"><span data-i18n="visits">Visits</span><strong>8</strong></div>
                 <div class="stat"><span data-i18n="collected">Collected</span><strong>₹2,140</strong></div>
-                <div class="stat"><span data-i18n="pending">Pending</span><strong>₹700</strong></div>
+                <div class="stat"><span data-i18n="pending">Pending stops</span><strong>4</strong></div>
                 <div class="stat"><span data-i18n="empties">Empty jars</span><strong>18</strong></div>
               </div>
+              <div class="list-card queue-strip" style="margin-top:0.55rem">
+                <span data-i18n="remainingStops">Remaining stops</span>
+                <div class="sale-row"><div><strong>3 · A R Traders</strong><br /><small>Daily · jar ×2 · chilled ×1</small></div><span class="badge badge-partial">Next</span></div>
+                <div class="sale-row"><div><strong>4 · Hotel Sagar</strong><br /><small>Daily · child jar ×4</small></div><span class="muted">Pending</span></div>
+                <div class="sale-row"><div><strong>5 · Kundan Agency</strong><br /><small>Daily · jar ×3 · today +1 jar</small></div><span class="muted">Pending</span></div>
+              </div>
               <div class="sticky-cta" style="margin-top:0.55rem">
-                <button type="button" class="full-btn" id="homePrimaryCta" style="margin-top:0" onclick="homePrimaryAction()">Load at plant</button>
+                <button type="button" class="full-btn" id="homePrimaryCta" style="margin-top:0" onclick="homePrimaryAction()">New visit</button>
               </div>
               <button type="button" class="ghost-full" style="margin-top:0.45rem" onclick="showScreen('orders')">
-                <span data-i18n="openOrders">Open orders</span> <span class="badge badge-pending" id="homeOrdersBadge">2</span>
+                <span data-i18n="openOrders">Day extras on stops</span> <span class="badge badge-pending" id="homeOrdersBadge">1</span>
               </button>
               <div class="home-order-toast" id="homeOrderToast" hidden>
                 <div class="home-order-toast-ico" aria-hidden="true">
@@ -167,8 +182,13 @@
             <div class="screen" id="screen-plant-out">
               <button type="button" class="back-link" onclick="showScreen('home')">← <span data-i18n="home">Home</span></button>
               <h2 class="screen-title" data-i18n="plantOutTitle">Load from plant</h2>
-              <p class="muted" style="margin:-0.35rem 0 0.65rem" data-i18n="plantOutHint">Step 1 · What did you take on the vehicle? (प्लांट से कितना लिया)</p>
-              <div class="field mobile-prod-form">
+              <p class="muted" style="margin:-0.35rem 0 0.65rem" data-i18n="plantOutHint">Step 1 · Shared van for your duo · only one person edits at a time</p>
+              <div class="van-lock-banner is-locked" id="vanLockBanner">
+                <strong data-i18n="vanLockTitle">Van load locked</strong>
+                <span data-i18n="vanLockWarn">Himanshu is editing van load — wait or ask them to finish</span>
+                <button type="button" class="btn-mini" style="margin-top:0.35rem" onclick="toggleVanLockDemo()" data-i18n="vanLockDemo">Demo: take lock</button>
+              </div>
+              <div class="field mobile-prod-form" id="loadFormLocked">
                 <div class="dm-head">
                   <label style="margin:0" data-i18n="loadProducts">Products loaded</label>
                 </div>
@@ -197,9 +217,9 @@
                 <input type="text" placeholder="Optional · who issued stock" data-i18n-placeholder="plantWitnessPh" />
               </div>
               <div class="sticky-cta">
-                <button type="button" class="full-btn" onclick="confirmLoad()" data-i18n="startTrip">Start trip · van loaded</button>
+                <button type="button" class="full-btn" id="startTripBtn" onclick="confirmLoad()" data-i18n="startTrip" disabled>Start rolling · van loaded</button>
               </div>
-              <p class="muted" style="text-align:center;font-size:0.72rem;margin:0.45rem 0 0" data-i18n="loadRule">Visits unlock only after load is saved</p>
+              <p class="muted" style="text-align:center;font-size:0.72rem;margin:0.45rem 0 0" data-i18n="loadRule">Visits unlock only after load is saved · other duo’s vans stay private</p>
             </div>
 
             <!-- PLANT RETURN -->
@@ -210,8 +230,8 @@
               <div class="balance-panel">
                 <div class="balance-head">
                   <div>
-                    <strong data-i18n="tripSummary">Trip summary</strong>
-                    <div class="muted" style="font-size:0.72rem">Trip #12 · Route A</div>
+                    <strong data-i18n="tripSummary">Rolling summary</strong>
+                    <div class="muted" style="font-size:0.72rem">Rolling 1 · North · Tikesh + Himanshu</div>
                   </div>
                 </div>
                 <div class="balance-body open">
@@ -260,7 +280,7 @@
                 <input type="text" placeholder="Breakage / leftover at customer / recount" data-i18n-placeholder="variancePh" />
               </div>
               <div class="sticky-cta">
-                <button type="button" class="full-btn" onclick="confirmReturn()" data-i18n="closeTrip">Submit to plant · close trip</button>
+                <button type="button" class="full-btn" onclick="confirmReturn()" data-i18n="closeTrip">Submit to plant · close rolling</button>
               </div>
             </div>
 
@@ -268,25 +288,25 @@
             <div class="screen visit-dense" id="screen-new">
               <div class="visit-top">
                 <button type="button" class="back-link" onclick="showScreen('home')">←</button>
-                <h2 class="screen-title" data-i18n="newVisitTitle">New billing</h2>
+                <h2 class="screen-title" data-i18n="newVisitTitle">New visit</h2>
                 <span class="van-chip van-chip-mini" id="vanChip"><span data-i18n="vanNow">Van</span> 18·7·E22</span>
               </div>
+              <p class="muted autofill-hint" data-i18n="autofillHint">Auto-filled next pending stop · change only for ad-hoc · Save if defaults OK</p>
 
               <div class="field field-tight">
                 <div class="inline-add">
                   <label style="margin:0" data-i18n="routeCustomers">Customer</label>
-                  <button type="button" class="link-btn" onclick="toggleSearch()" data-i18n="searchOther">Search</button>
+                  <button type="button" class="link-btn" onclick="toggleSearch()" data-i18n="searchOther">Ad-hoc</button>
                 </div>
                 <div class="route-list route-list-scroll" id="routeList">
-                  <button type="button" class="route-chip active" data-cust="gr" onclick="selectCustomer(this, 'gr')"></button>
+                  <button type="button" class="route-chip" data-cust="gr" onclick="selectCustomer(this, 'gr')"></button>
                   <button type="button" class="route-chip" data-cust="ved" onclick="selectCustomer(this, 'ved')"></button>
-                  <button type="button" class="route-chip" data-cust="ros" onclick="selectCustomer(this, 'ros')"></button>
-                  <button type="button" class="route-chip" data-cust="vishal" onclick="selectCustomer(this, 'vishal')"></button>
-                  <button type="button" class="route-chip" data-cust="venk" onclick="selectCustomer(this, 'venk')"></button>
-                  <button type="button" class="route-chip" data-cust="kal" onclick="selectCustomer(this, 'kal')"></button>
+                  <button type="button" class="route-chip active" data-cust="ar" onclick="selectCustomer(this, 'ar')"></button>
+                  <button type="button" class="route-chip" data-cust="sagar" onclick="selectCustomer(this, 'sagar')"></button>
+                  <button type="button" class="route-chip" data-cust="kundan" onclick="selectCustomer(this, 'kundan')"></button>
                 </div>
                 <div id="searchBox" style="display:none;margin-top:0.35rem">
-                  <input type="search" placeholder="Search any customer…" data-i18n-placeholder="searchCustomer" />
+                  <input type="search" placeholder="Ad-hoc · search any customer…" data-i18n-placeholder="searchCustomer" />
                 </div>
               </div>
 
@@ -295,17 +315,18 @@
                   <div>
                     <div class="balance-person">
                       <span class="pa-avatar pa-av-md pa-tone-5" id="selCustomerAvatar" aria-hidden="true">GR</span>
-                      <strong id="selCustomer">G R Electrical</strong>
+                      <strong id="selCustomer">A R Traders</strong>
                     </div>
                     <div class="balance-inline">
-                      <span><span data-i18n="moneyDue">Due</span> <b class="warn" id="balMoney">₹200</b></span>
-                      <span><span data-i18n="emptyJars">Empty</span> <b class="warn" id="balJars">2</b></span>
+                      <span><span data-i18n="moneyDue">Due</span> <b class="warn" id="balMoney">₹0</b></span>
+                      <span><span data-i18n="emptyJars">Empty</span> <b class="warn" id="balJars">1</b></span>
                     </div>
+                    <div class="muted" style="font-size:0.68rem;margin-top:0.2rem" data-i18n="dailyPrefill">Daily: jar ×2 · chilled ×1</div>
                   </div>
                   <button type="button" class="btn-mini" onclick="toggleBalance()" data-i18n="checkBalance">More</button>
                 </div>
                 <div class="balance-body" id="balanceBody">
-                  <p class="muted" style="margin:0;font-size:0.65rem" data-i18n="balanceNote">Last visit: 24 Nov · ₹200 pending — collect before new delivery.</p>
+                  <p class="muted" style="margin:0;font-size:0.65rem" data-i18n="balanceNote">Stop 3 of 12 · products prefilled from standing daily (+ any day override).</p>
                 </div>
               </div>
 
@@ -359,11 +380,12 @@
               <div class="success">
                 <div class="ok">✓</div>
                 <h2 data-i18n="successTitle">Visit saved</h2>
-                <p style="color:var(--muted);margin:0.35rem 0 0.15rem">PA-1144 · G R Electrical</p>
-                <p style="margin:0 0 0.35rem"><strong>Given 5 · Empty back 5</strong> · ₹450</p>
+                <p style="color:var(--muted);margin:0.35rem 0 0.15rem">PA-1144 · A R Traders</p>
+                <p style="margin:0 0 0.35rem"><strong>Given 2 jar · 1 chilled</strong> · ₹450</p>
+                <p class="muted" style="margin:0 0 0.35rem;font-size:0.75rem" data-i18n="nextQueueHint">Next pending: Hotel Sagar</p>
                 <p style="margin:0 0 1rem"><span class="badge badge-sync" data-i18n="queuedSync">Queued · will sync</span></p>
                 <div class="sticky-cta">
-                  <button type="button" class="full-btn" onclick="showScreen('new')" data-i18n="nextVisit">Next visit</button>
+                  <button type="button" class="full-btn" onclick="showScreen('new')" data-i18n="nextVisit">Next visit (auto-fill)</button>
                   <button type="button" class="ghost-full" onclick="showScreen('home')" data-i18n="backHome">Back to Home</button>
                 </div>
               </div>
@@ -424,16 +446,26 @@
               <p class="muted" id="paidNote" style="display:none;text-align:center" data-i18n="fullyPaid">Fully paid — no balance left.</p>
             </div>
 
-            <!-- M6 ORDERS · admin notifications -->
+            <!-- M6 Day extras (merged into rolling stops) -->
             <div class="screen" id="screen-orders">
               <div class="orders-head">
                 <div>
-                  <h2 class="screen-title" style="margin:0" data-i18n="orders">Orders</h2>
-                  <p class="muted orders-sub" data-i18n="ordersHint">New from admin · start visit</p>
+                  <h2 class="screen-title" style="margin:0" data-i18n="orders">Day extras</h2>
+                  <p class="muted orders-sub" data-i18n="ordersHint">Already on your rolling stops · no separate assign</p>
                 </div>
-                <span class="badge badge-pending" id="ordersNewCount">2 new</span>
+                <span class="badge badge-pending" id="ordersNewCount">1 today</span>
               </div>
-              <div class="order-notif-list" id="orderNotifList"></div>
+              <div class="list-card" style="margin-top:0">
+                <div class="sale-row">
+                  <div>
+                    <strong>Kundan Agency</strong><br />
+                    <small>Stop 5 · daily jar ×3 · <strong>today +1 jar</strong></small>
+                  </div>
+                  <button type="button" class="btn-mini" onclick="startVisit()">Open</button>
+                </div>
+                <p class="muted" style="margin:0.65rem 0 0;font-size:0.72rem" data-i18n="privacyNote">You only see Rolling 1 · other duos’ vans and queues stay private</p>
+              </div>
+              <div class="order-notif-list" id="orderNotifList" hidden></div>
             </div>
 
             <!-- M7 CUSTOMERS -->
@@ -445,15 +477,19 @@
               <div class="field"><input type="search" placeholder="Search name, phone…" data-i18n-placeholder="searchCustomer" /></div>
               <div class="list-card" style="margin-top:0" id="mobileCustomerList">
                 <div class="sale-row has-avatar" data-cust-name="G R Electrical">
-                  <div><strong>G R Electrical</strong><br /><small>Route A · 2 empty · ₹200 due</small></div>
+                  <div><strong>G R Electrical</strong><br /><small>Rolling 1 · done · 2 empty</small></div>
                   <div style="text-align:right;color:var(--partial);font-size:0.8rem">₹200</div>
                 </div>
                 <div class="sale-row has-avatar" data-cust-name="Vedprakash Pandey ji">
-                  <div><strong>Vedprakash Pandey ji</strong><br /><small>Route A · 12 empty</small></div>
+                  <div><strong>Vedprakash Pandey ji</strong><br /><small>Rolling 1 · done</small></div>
                   <div style="text-align:right;color:var(--partial);font-size:0.8rem">₹1,11,675</div>
                 </div>
+                <div class="sale-row has-avatar" data-cust-name="A R Traders">
+                  <div><strong>A R Traders</strong><br /><small>Rolling 1 · next · jar ×2</small></div>
+                  <div style="text-align:right;font-size:0.8rem;color:var(--muted)">Next</div>
+                </div>
                 <div class="sale-row has-avatar" data-cust-name="Kundan Agency">
-                  <div><strong>Kundan Agency</strong><br /><small>Route B · Dealer</small></div>
+                  <div><strong>Kundan Agency</strong><br /><small>Rolling 1 · +1 jar today</small></div>
                   <div style="text-align:right;color:var(--partial);font-size:0.8rem">₹16,958</div>
                 </div>
                 <div class="sale-row has-avatar" data-cust-name="Komal Ji, Shivanand nagar">
@@ -597,25 +633,26 @@
         <p class="eyebrow">Mockup · PRD v0.3 · Day trip</p>
         <h1>Mobile field app</h1>
         <p class="lede">
-          One seamless day trip: <strong>Load at plant</strong> → deliver / collect empties &amp; money →
-          <strong>Return to plant</strong> (unsold + empties). Visits run only while a trip is open.
+          One seamless <strong>Rolling</strong>: Load shared van (exclusive lock) → New Visit auto-fills next queue stop →
+          <strong>Return to plant</strong>. Only your duo sees this van and queue.
         </p>
 
         <div class="help card">
           <h2 style="margin-top:0">How to try it</h2>
           <ol>
-            <li>Tap <strong>Reset trip</strong> below → Home shows <em>Load at plant</em>.</li>
-            <li><strong>Load from plant</strong> → set qtys → Start trip.</li>
-            <li><strong>New Visit</strong> → Given / Empty back → money → Save (van stock updates).</li>
-            <li>Home → <strong>Return</strong> → confirm unsold + empties → close trip.</li>
+            <li>Tap <strong>Reset rolling</strong> → Home shows Load.</li>
+            <li><strong>Load</strong> → Demo: take lock → set qtys → Start rolling.</li>
+            <li><strong>New Visit</strong> → already filled (A R Traders + daily products) → Save.</li>
+            <li>Next Visit auto-fills next pending stop; Ad-hoc search for walk-ins.</li>
+            <li>Home → <strong>Return</strong> → close rolling.</li>
           </ol>
           <p class="row-actions">
             <button type="button" class="btn btn-ghost" onclick="showLogin()">Show login</button>
-            <button type="button" class="btn btn-ghost" onclick="resetTrip()">Reset trip (demo)</button>
+            <button type="button" class="btn btn-ghost" onclick="resetTrip()">Reset rolling (demo)</button>
           </p>
           <p class="note" style="margin-bottom:0">
-            Persona: <strong>Tikesh</strong>. Day trip = Load → Deliver → Return.
-            See <a href="prd.html">PRD</a>.
+            Persona: <strong>Tikesh</strong> (Driver) with <strong>Himanshu</strong> (Helper) on Rolling 1 · North.
+            See <a href="prd.html">PRD v0.4</a>.
           </p>
         </div>
       </aside>
@@ -631,45 +668,53 @@
         collected: "Collected",
         pending: "Pending",
         empties: "Empty jars",
-        newVisit: "+ New billing",
+        newVisit: "+ New visit",
         homeLoadCta: "Load at plant",
-        newVisitTitle: "New billing",
-        openOrders: "Open orders",
+        newVisitTitle: "New visit",
+        openOrders: "Day extras on stops",
         recentVisits: "Recent visits",
         home: "Home",
         visitNav: "Visit",
         myVisits: "Visits",
-        orders: "Orders",
-        ordersHint: "New from admin · start visit",
-        ordersNewCount: "{n} new",
-        newOrderToast: "New order",
+        orders: "Day extras",
+        ordersHint: "Already on your rolling stops · no separate assign",
+        ordersNewCount: "{n} today",
+        newOrderToast: "Day extra",
         viewOrder: "View",
-        orderFromAdmin: "Admin assigned",
+        orderFromAdmin: "On your rolling stop",
         orderEta: "ETA {n} hrs",
-        orderStartVisit: "Start visit",
+        orderStartVisit: "Open stop",
         orderDismiss: "Dismiss",
         orderUrgent: "Urgent",
         orderNormal: "Normal",
         orderDelayed: "Delayed",
-        noOrders: "No open orders",
+        noOrders: "No day extras",
         more: "More",
-        todayTrip: "Today’s trip",
+        todayTrip: "Today’s rolling",
+        duoPartner: "You (Driver) · Himanshu (Helper, optional)",
+        queueProgress: "Queue",
+        nextStopHint: "Next: A R Traders · jar ×2 · chilled ×1",
+        remainingStops: "Remaining stops",
+        pending: "Pending stops",
         stepLoad: "Load",
         stepDeliver: "Deliver",
         stepReturn: "Return",
         vanFull: "Van full left",
         vanEmpty: "Empties in van",
         vanCash: "Cash in hand",
+        vanLockTitle: "Van load locked",
+        vanLockWarn: "Himanshu is editing van load — wait or ask them to finish",
+        vanLockDemo: "Demo: take lock",
         plantOutTitle: "Load from plant",
-        plantOutHint: "Step 1 · What did you take on the vehicle? (प्लांट से कितना लिया)",
+        plantOutHint: "Step 1 · Shared van for your duo · only one person edits at a time",
         loadProducts: "Products loaded",
         qtyLoaded: "Qty loaded",
         plantWitness: "Plant person / note",
-        startTrip: "Start trip · van loaded",
-        loadRule: "Visits unlock only after load is saved",
+        startTrip: "Start rolling · van loaded",
+        loadRule: "Visits unlock only after load is saved · other duo’s vans stay private",
         plantInTitle: "Return to plant",
         plantInHint: "Step 3 · App already calculated what should come back",
-        tripSummary: "Trip summary",
+        tripSummary: "Rolling summary",
         sumLoaded: "Loaded at plant",
         sumGiven: "Given to customers",
         sumEmpty: "Empties collected",
@@ -681,23 +726,27 @@
         returnEmpty: "Submit empty jars · खाली जार जमा",
         emptyMatch: "Matches empties collected on visits",
         varianceNote: "If numbers differ · reason",
-        closeTrip: "Submit to plant · close trip",
+        closeTrip: "Submit to plant · close rolling",
         vanNow: "Van",
-        tripOnRoute: "On route · Trip #12",
+        tripOnRoute: "On route · Rolling 1 · North",
         tripNeedLoad: "Not started · load at plant first",
-        tripClosed: "Trip closed · see you tomorrow",
+        tripClosed: "Rolling closed · see you tomorrow",
         tripReturnBtn: "Return",
         tripLoadBtn: "Load",
-        tripNewBtn: "New trip",
+        tripNewBtn: "New rolling",
         needLoadAlert: "First load products from plant, then start visits.",
         routeCustomers: "Customer",
-        searchOther: "Search",
-        routeHint: "Route A · 25 stops · no search needed",
+        searchOther: "Ad-hoc",
+        routeHint: "Rolling 1 · next pending stop auto-selected",
+        autofillHint: "Auto-filled next pending stop · change only for ad-hoc · Save if defaults OK",
+        dailyPrefill: "Daily: jar ×2 · chilled ×1",
+        nextQueueHint: "Next pending: Hotel Sagar",
+        privacyNote: "You only see Rolling 1 · other duos’ vans and queues stay private",
         checkBalance: "More",
         checkBalanceTitle: "Check Balance / Dues",
         moneyDue: "Due",
         emptyJars: "Empty",
-        balanceNote: "Last visit: 24 Nov · ₹200 pending — collect before new delivery.",
+        balanceNote: "Stop 3 of 12 · products prefilled from standing daily (+ any day override).",
         productsDiyaMila: "Given / Empty",
         dmLegend: "Given = jars you left · Empty back = empty jars you collected",
         diyaLabel: "<strong>Given</strong><small>दिया</small>",
@@ -705,13 +754,13 @@
         billable: "Bill",
         payment: "Payment mode",
         amountPaid: "Collected ₹",
-        statusHint: "Includes prior ₹200 due · Status → Paid",
+        statusHint: "Includes prior due · Status → Paid",
         remarks: "Remarks",
         saveVisit: "Save visit",
         offlineHint: "No signal? Saves on phone · syncs later",
         successTitle: "Visit saved",
         queuedSync: "Queued · will sync",
-        nextVisit: "Next visit",
+        nextVisit: "Next visit (auto-fill)",
         backHome: "Back to Home",
         customer: "Customer",
         status: "Status",
@@ -729,7 +778,7 @@
         syncDetail: "1 visit waiting · last sync 4:18 pm",
         retrySync: "Retry",
         loginTitle: "Sign in",
-        loginSub: "Helper · mobile",
+        loginSub: "Field staff · mobile",
         phoneEmail: "Phone or email",
         password: "Password",
         loginCta: "Login",
@@ -759,14 +808,14 @@
         empties: "खाली जार",
         newVisit: "+ नया बिलिंग",
         homeLoadCta: "प्लांट से लोड करें",
-        newVisitTitle: "नया बिलिंग",
-        openOrders: "ओपन ऑर्डर",
+        newVisitTitle: "नई विज़िट",
+        openOrders: "स्टॉप पर दिन का एक्स्ट्रा",
         recentVisits: "हाल की विज़िट",
         home: "होम",
         visitNav: "विज़िट",
         myVisits: "विज़िट्स",
-        orders: "ऑर्डर",
-        ordersHint: "एडमिन से नया · विज़िट शुरू करें",
+        orders: "दिन का एक्स्ट्रा",
+        ordersHint: "आपकी रोलिंग स्टॉप पर · अलग असाइन नहीं",
         ordersNewCount: "{n} नए",
         newOrderToast: "नया ऑर्डर",
         viewOrder: "देखें",
@@ -779,7 +828,18 @@
         orderDelayed: "लेट",
         noOrders: "कोई ओपन ऑर्डर नहीं",
         more: "और",
-        todayTrip: "आज की ट्रिप",
+        todayTrip: "आज की रोलिंग",
+        duoPartner: "आप (ड्राइवर) · हिमांशु (हेल्पर, वैकल्पिक)",
+        queueProgress: "कतार",
+        nextStopHint: "अगला: A R Traders",
+        remainingStops: "बाकी स्टॉप",
+        vanLockTitle: "वैन लोड लॉक",
+        vanLockWarn: "हिमांशु वैन लोड एडिट कर रहे हैं — इंतज़ार करें",
+        vanLockDemo: "डेमो: लॉक लें",
+        autofillHint: "अगला स्टॉप ऑटो भरा · ऐड-हॉक बदलें · सेव करें",
+        dailyPrefill: "दैनिक: jar ×2 · chilled ×1",
+        nextQueueHint: "अगला: Hotel Sagar",
+        privacyNote: "सिर्फ Rolling 1 दिखेगा · दूसरी जोड़ी निजी",
         stepLoad: "लोड",
         stepDeliver: "डिलीवर",
         stepReturn: "वापसी",
@@ -787,15 +847,15 @@
         vanEmpty: "वैन में खाली",
         vanCash: "हाथ में कैश",
         plantOutTitle: "प्लांट से लोड",
-        plantOutHint: "स्टेप 1 · गाड़ी में कितना माल लिया?",
+        plantOutHint: "स्टेप 1 · जोड़ी की साझा वैन · एक समय एक एडिटर",
         loadProducts: "लोड किया माल",
         qtyLoaded: "मात्रा",
         plantWitness: "प्लांट वाला / नोट",
-        startTrip: "ट्रिप शुरू · वैन लोड",
-        loadRule: "लोड सेव के बाद ही विज़िट खुलेगी",
+        startTrip: "रोलिंग शुरू · वैन लोड",
+        loadRule: "लोड सेव के बाद विज़िट · दूसरी जोड़ी की वैन निजी",
         plantInTitle: "प्लांट वापसी",
         plantInHint: "स्टेप 3 · ऐप ने हिसाब लगा रखा है",
-        tripSummary: "ट्रिप सारांश",
+        tripSummary: "रोलिंग सारांश",
         sumLoaded: "प्लांट से लिया",
         sumGiven: "ग्राहक को दिया",
         sumEmpty: "खाली जमा",
@@ -807,23 +867,29 @@
         returnEmpty: "खाली जार जमा",
         emptyMatch: "विज़िट में मिले खाली से मैच",
         varianceNote: "अगर संख्या अलग · वजह",
-        closeTrip: "प्लांट में जमा · ट्रिप बंद",
+        closeTrip: "प्लांट जमा · रोलिंग बंद",
         vanNow: "वैन",
-        tripOnRoute: "रूट पर · ट्रिप #12",
+        tripOnRoute: "रूट पर · Rolling 1 · North",
+        tripClosed: "रोलिंग बंद · कल मिलते हैं",
+        tripNewBtn: "नई रोलिंग",
+        newVisitTitle: "नई विज़िट",
+        openOrders: "स्टॉप पर दिन का एक्स्ट्रा",
+        orders: "दिन का एक्स्ट्रा",
+        ordersHint: "आपकी रोलिंग स्टॉप पर · अलग असाइन नहीं",
+        searchOther: "ऐड-हॉक",
+        loginSub: "फील्ड स्टाफ · मोबाइल",
+        nextVisit: "अगली विज़िट (ऑटो)",
+        routeHint: "Rolling 1 · अगला स्टॉप ऑटो",
         tripNeedLoad: "शुरू नहीं · पहले प्लांट लोड",
-        tripClosed: "ट्रिप बंद · कल मिलते हैं",
         tripReturnBtn: "वापसी",
         tripLoadBtn: "लोड",
-        tripNewBtn: "नई ट्रिप",
         needLoadAlert: "पहले प्लांट से माल लोड करें, फिर विज़िट करें।",
         routeCustomers: "ग्राहक",
-        searchOther: "खोजें",
-        routeHint: "रूट A · 25 स्टॉप · सर्च की ज़रूरत नहीं",
         checkBalance: "और",
         checkBalanceTitle: "बैलेंस / बकाया देखें",
         moneyDue: "बाकी",
         emptyJars: "खाली",
-        balanceNote: "पिछली विज़िट: 24 Nov · ₹200 बाकी — पहले वसूलें।",
+        balanceNote: "स्टॉप 3/12 · दैनिक प्रोडक्ट ऑटो भरे।",
         productsDiyaMila: "दिया / मिला",
         dmLegend: "दिया = जो जार दिए · मिला = जो खाली जार वापस लिए",
         diyaLabel: "<strong>दिया</strong><small>Given</small>",
@@ -932,13 +998,43 @@
     const customerPhotos = {};
 
     const customerBalances = {
-      gr: { name: "G R Electrical", money: "₹200", jars: "2", note: { en: "Last visit: 24 Nov · ₹200 pending not in WhatsApp — collect before new delivery.", hi: "पिछली विज़िट: 24 Nov · ₹200 WhatsApp में नहीं — पहले वसूलें।" } },
-      ved: { name: "Vedprakash Pandey ji", money: "₹1,11,675", jars: "12", note: { en: "Heavy dues · confirm empties before delivery.", hi: "बड़ा बकाया · डिलीवरी से पहले खाली जार चेक करें।" } },
-      ros: { name: "Rosmerta Digital", money: "₹0", jars: "2", note: { en: "Clear money · 2 empty jars with customer.", hi: "पैसे क्लियर · 2 खाली जार ग्राहक के पास।" } },
-      vishal: { name: "Vishal Herbal", money: "₹0", jars: "0", note: { en: "No dues · regular exchange stop.", hi: "कोई बकाया नहीं · नियमित स्टॉप।" } },
-      venk: { name: "Venkatesh Ent.", money: "₹350", jars: "5", note: { en: "₹350 + 5 empties pending.", hi: "₹350 + 5 खाली जार बाकी।" } },
-      kal: { name: "Kalpatru", money: "₹140", jars: "1", note: { en: "Chilled pending from yesterday.", hi: "कल का चिल्ड बकाया।" } },
+      gr: { name: "G R Electrical", money: "₹200", jars: "2", daily: "Child jar ×2", note: { en: "Stop done · prior ₹200 pending.", hi: "स्टॉप पूरा · ₹200 बाकी।" } },
+      ved: { name: "Vedprakash Pandey ji", money: "₹1,11,675", jars: "12", daily: "20 L jar ×3 + today normal jar ×1", note: { en: "Stop done · day override applied.", hi: "स्टॉप पूरा · आज का ओवरराइड।" } },
+      ar: { name: "A R Traders", money: "₹0", jars: "1", daily: "jar ×2 · chilled ×1", note: { en: "Stop 3 of 12 · next pending · products prefilled from standing daily.", hi: "स्टॉप 3/12 · अगला · दैनिक प्रोडक्ट भरे।" } },
+      sagar: { name: "Hotel Sagar", money: "₹0", jars: "0", daily: "Child jar ×4", note: { en: "Pending queue stop.", hi: "बाकी कतार स्टॉप।" } },
+      kundan: { name: "Kundan Agency", money: "₹16,958", jars: "3", daily: "jar ×3 · today +1 jar", note: { en: "Day extra merged into this stop.", hi: "आज का एक्स्ट्रा इसी स्टॉप में।" } },
+      ros: { name: "Rosmerta Digital", money: "₹0", jars: "2", daily: "", note: { en: "Ad-hoc customer · not on queue.", hi: "ऐड-हॉक · कतार में नहीं।" } },
     };
+
+    let vanLoadLockedByPartner = true;
+
+    function toggleVanLockDemo() {
+      vanLoadLockedByPartner = !vanLoadLockedByPartner;
+      applyVanLockUi();
+      showGlassToast(
+        vanLoadLockedByPartner ? (copy[lang].vanLockTitle || "Locked") : "You hold the lock",
+        vanLoadLockedByPartner ? (copy[lang].vanLockWarn || "") : (copy[lang].startTrip || "Edit load, then start"),
+        "success"
+      );
+    }
+
+    function applyVanLockUi() {
+      const banner = document.getElementById("vanLockBanner");
+      const startBtn = document.getElementById("startTripBtn");
+      const form = document.getElementById("loadFormLocked");
+      const homeBanner = document.getElementById("vanLockBannerHome");
+      if (banner) banner.classList.toggle("is-locked", vanLoadLockedByPartner);
+      if (banner) banner.hidden = false;
+      if (homeBanner) homeBanner.hidden = !vanLoadLockedByPartner || tripState !== "none";
+      if (startBtn) startBtn.disabled = vanLoadLockedByPartner;
+      if (form) {
+        form.style.opacity = vanLoadLockedByPartner ? "0.45" : "1";
+        form.style.pointerEvents = vanLoadLockedByPartner ? "none" : "auto";
+      }
+      const demoBtn = banner && banner.querySelector("button");
+      if (demoBtn) demoBtn.style.pointerEvents = "auto";
+      if (banner) banner.style.pointerEvents = "auto";
+    }
 
     const details = {
       paid: {
@@ -1209,10 +1305,17 @@
     }
 
     function confirmLoad() {
+      if (vanLoadLockedByPartner) {
+        openBottomSheet(copy[lang].vanLockTitle || "Van locked", copy[lang].vanLockWarn || "Partner is editing", {
+          confirmLabel: copy[lang].vanLockDemo || "OK",
+        });
+        return;
+      }
       tripState = "loaded";
       renderTripCard();
+      applyVanLockUi();
       showScreen("home");
-      showGlassToast(copy[lang].startTrip || "Trip started", copy[lang].loadRule || "Van loaded", "success");
+      showGlassToast(copy[lang].startTrip || "Rolling started", copy[lang].loadRule || "Van loaded", "success");
     }
 
     function confirmReturn() {
@@ -1224,7 +1327,9 @@
 
     function resetTrip() {
       tripState = "none";
+      vanLoadLockedByPartner = true;
       renderTripCard();
+      applyVanLockUi();
       showScreen("home");
     }
 
@@ -1398,10 +1503,17 @@
       document.querySelectorAll(".route-chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       const c = customerBalances[key];
+      if (!c) return;
       document.getElementById("selCustomer").textContent = c.name;
       paintAvatarEl(document.getElementById("selCustomerAvatar"), c.name, customerPhotos[c.name] || "");
       document.getElementById("balMoney").textContent = c.money;
       document.getElementById("balJars").textContent = c.jars;
+      const dailyEl = document.querySelector("#balancePanel [data-i18n='dailyPrefill']");
+      if (dailyEl) {
+        dailyEl.textContent = c.daily
+          ? (lang === "hi" ? "दैनिक: " : "Daily: ") + c.daily
+          : (lang === "hi" ? "ऐड-हॉक · दैनिक नहीं" : "Ad-hoc · no standing daily");
+      }
       const body = document.getElementById("balanceBody");
       const note = body.querySelector("p");
       if (note) note.textContent = c.note[lang];
@@ -1880,7 +1992,9 @@
     renderLoadProductRows();
     renderVisitProductRows();
     const firstChip = document.querySelector("#routeList .route-chip.active");
-    if (firstChip) selectCustomer(firstChip, firstChip.getAttribute("data-cust") || "gr", true);
+    if (firstChip) selectCustomer(firstChip, firstChip.getAttribute("data-cust") || "ar", true);
+    applyVanLockUi();
+    renderTripCard();
     showScreen("home");
   </script>
 </body>

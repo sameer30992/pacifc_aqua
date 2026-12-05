@@ -33,6 +33,9 @@ const summary = ref({
   margin: 0,
 })
 const purchases = ref([])
+/** @type {import('vue').Ref<'visits' | 'purchases'>} */
+const listTab = ref('visits')
+const purchasePage = ref(0)
 let searchTimer = null
 
 function usesBox(unit) {
@@ -171,13 +174,40 @@ function balanceClass(n) {
   return 'bill-amt-clear'
 }
 
+const purchaseTotal = computed(() => purchases.value.length)
+
+const purchaseTotalPages = computed(() => {
+  if (!purchaseTotal.value) return 0
+  return Math.ceil(purchaseTotal.value / pageSize.value)
+})
+
+const pagedPurchases = computed(() => {
+  const start = purchasePage.value * pageSize.value
+  return purchases.value.slice(start, start + pageSize.value)
+})
+
 const pagerLabel = computed(() => {
+  if (listTab.value === 'purchases') {
+    if (loading.value) return 'Loading stock purchases…'
+    if (!purchaseTotal.value) return 'No stock purchases in this period'
+    const start = purchasePage.value * pageSize.value + 1
+    const end = Math.min((purchasePage.value + 1) * pageSize.value, purchaseTotal.value)
+    return `Showing ${start}–${end} of ${purchaseTotal.value} stock purchases`
+  }
   if (loading.value) return 'Loading P&S entries…'
   if (!total.value) return 'No P&S entries match filters'
   const start = filters.page * pageSize.value + 1
   const end = Math.min((filters.page + 1) * pageSize.value, total.value)
   return `Showing ${start}–${end} of ${total.value} P&S entries`
 })
+
+const activePage = computed(() =>
+  listTab.value === 'purchases' ? purchasePage.value : filters.page,
+)
+
+const activeTotalPages = computed(() =>
+  listTab.value === 'purchases' ? purchaseTotalPages.value : totalPages.value,
+)
 
 async function loadCatalog() {
   const [, p] = await Promise.all([
@@ -227,6 +257,8 @@ async function loadSummary(range) {
     margin: Number(sumRes.data?.margin) || 0,
   }
   purchases.value = buyRes.data || []
+  const maxPage = Math.max(0, Math.ceil(purchases.value.length / pageSize.value) - 1)
+  if (purchasePage.value > maxPage) purchasePage.value = maxPage
 }
 
 async function load() {
@@ -265,25 +297,41 @@ async function load() {
 
 function applyFilters() {
   filters.page = 0
+  purchasePage.value = 0
   load()
 }
 
 function onPageSizeChange(n) {
   pageSize.value = n
   filters.page = 0
+  purchasePage.value = 0
   load()
 }
 
 function prevPage() {
+  if (listTab.value === 'purchases') {
+    if (purchasePage.value <= 0) return
+    purchasePage.value -= 1
+    return
+  }
   if (filters.page <= 0) return
   filters.page -= 1
   load()
 }
 
 function nextPage() {
+  if (listTab.value === 'purchases') {
+    if (purchasePage.value + 1 >= purchaseTotalPages.value) return
+    purchasePage.value += 1
+    return
+  }
   if (filters.page + 1 >= totalPages.value) return
   filters.page += 1
   load()
+}
+
+function setListTab(tab) {
+  listTab.value = tab
 }
 
 function openBilling(v) {
@@ -392,51 +440,72 @@ onMounted(async () => {
       Margin uses cost of units sold (FIFO), not the full amount paid for stock in this period.
     </p>
 
-    <div class="ps-purchase-block">
-      <div class="ps-purchase-head">
-        <h3>Stock purchases</h3>
-        <p class="muted">New stock you added · visible even before sales</p>
-      </div>
-      <div class="ledger-table-wrap ps-purchase-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Product</th>
-              <th>Qty</th>
-              <th>Buy / unit</th>
-              <th>Amount paid</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="p in purchases" :key="p.id">
-              <td>
-                <span class="cell-stack">
-                  <strong>{{ formatPurchaseWhen(p.purchasedAt) }}</strong>
-                  <small>Stock in</small>
-                </span>
-              </td>
-              <td>{{ p.productName }}</td>
-              <td>{{ qtyLabel(p) }}</td>
-              <td>{{ inr(p.unitCost) }}</td>
-              <td>{{ inr(p.amountPaid) }}</td>
-            </tr>
-            <tr v-if="!purchases.length">
-              <td colspan="5" class="muted" style="text-align:center;padding:1rem">
-                No stock added in this period
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <div class="ps-tabs" role="tablist" aria-label="Purchase and sales lists">
+      <button
+        type="button"
+        role="tab"
+        class="ps-tab"
+        :class="{ active: listTab === 'visits' }"
+        :aria-selected="listTab === 'visits' ? 'true' : 'false'"
+        @click="setListTab('visits')"
+      >
+        Sales visits
+        <span class="ps-tab-count">{{ total }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="ps-tab"
+        :class="{ active: listTab === 'purchases' }"
+        :aria-selected="listTab === 'purchases' ? 'true' : 'false'"
+        @click="setListTab('purchases')"
+      >
+        Stock purchases
+        <span class="ps-tab-count">{{ purchaseTotal }}</span>
+      </button>
     </div>
 
-    <div class="ps-sales-head">
-      <h3>Sales visits</h3>
-      <p class="muted">Customer deliveries · Given / Empty back · collections</p>
+    <p class="muted ps-tab-hint">
+      <template v-if="listTab === 'visits'">
+        Customer deliveries · Given / Empty back · collections
+      </template>
+      <template v-else>New stock you added · visible even before sales</template>
+    </p>
+
+    <div v-show="listTab === 'purchases'" class="ledger-table-wrap ps-purchase-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Product</th>
+            <th>Qty</th>
+            <th>Buy / unit</th>
+            <th>Amount paid</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="p in pagedPurchases" :key="p.id">
+            <td>
+              <span class="cell-stack">
+                <strong>{{ formatPurchaseWhen(p.purchasedAt) }}</strong>
+                <small>Stock in</small>
+              </span>
+            </td>
+            <td>{{ p.productName }}</td>
+            <td>{{ qtyLabel(p) }}</td>
+            <td>{{ inr(p.unitCost) }}</td>
+            <td>{{ inr(p.amountPaid) }}</td>
+          </tr>
+          <tr v-if="!pagedPurchases.length">
+            <td colspan="5" class="muted" style="text-align:center;padding:1rem">
+              No stock added in this period
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
-    <div class="ledger-table-wrap">
+    <div v-show="listTab === 'visits'" class="ledger-table-wrap">
       <table>
         <thead>
           <tr>
@@ -543,8 +612,8 @@ onMounted(async () => {
 
     <TablePager
       :label="pagerLabel"
-      :page="filters.page"
-      :total-pages="totalPages"
+      :page="activePage"
+      :total-pages="activeTotalPages"
       :page-size="pageSize"
       :page-size-options="pageSizeOptions"
       :disabled="loading"
@@ -554,3 +623,57 @@ onMounted(async () => {
     />
   </div>
 </template>
+
+<style scoped>
+.ps-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem;
+  margin: 0.15rem 0 0.45rem;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 108, 240, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.ps-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.42rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted, #6b6280);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.ps-tab.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--primary, #7c6cf0), #8b7cf5);
+  box-shadow: 0 6px 14px rgba(124, 108, 240, 0.28);
+}
+
+.ps-tab-count {
+  min-width: 1.35rem;
+  padding: 0.08rem 0.38rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 750;
+  background: rgba(30, 41, 59, 0.08);
+  color: inherit;
+}
+
+.ps-tab.active .ps-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ps-tab-hint {
+  margin: 0 0 0.55rem;
+  font-size: 0.72rem;
+}
+</style>

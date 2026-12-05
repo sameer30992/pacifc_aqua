@@ -30,14 +30,14 @@
 
   <main class="wrap">
     <p>
-      <span class="pill">PRD v0.3</span>
-      <span class="pill pill-outline">27 Nov 2026 IST</span>
-      <span class="pill pill-outline">From R&amp;B 2 call</span>
+      <span class="pill">PRD v0.4</span>
+      <span class="pill pill-outline">6 Dec 2026 IST</span>
+      <span class="pill pill-outline">Rolling mockups</span>
     </p>
     <h1>Pacific Aqua Sales System</h1>
     <p class="lede">
-      Requirements locked from the client call: replace WhatsApp + Excel with a mobile field app
-      and laptop admin on a local shop server. Phased v1 first; rolling/advanced routes later.
+      Replace WhatsApp + Excel with a mobile field app and laptop admin on a local shop server.
+      <strong>Rolling</strong> UX is specified in HTML mockups first; Vue/API sync follows approval.
     </p>
     <div class="actions">
       <a class="btn btn-primary" href="mobile.html">Mobile mockup</a>
@@ -49,10 +49,10 @@
     <section class="prd-section">
       <h2>1. Problem &amp; goal</h2>
       <p>
-        Field helpers log <strong>diya / mila / payment</strong> in WhatsApp; owner re-enters Excel
+        Field crew log <strong>diya / mila / payment</strong> in WhatsApp; owner re-enters Excel
         (1–2 hrs/day). Pending dues and empty jars get missed. Ship two web apps on one ledger:
-        <strong>mobile</strong> for helpers, <strong>backend</strong> on a shop PC for the owner.
-        Excel becomes export-only.
+        <strong>mobile</strong> for Field staff duos, <strong>backend</strong> on a shop PC for the owner.
+        Deliveries run as named <strong>Rollings</strong> (area queues + default duo).
       </p>
     </section>
 
@@ -71,21 +71,21 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong>Helper</strong></td>
-              <td>Field (Tikesh, Himanshu, …)</td>
+              <td><strong>Field staff</strong></td>
+              <td>Duo labels: Driver / Helper</td>
               <td>Android phone (4G / offline)</td>
-              <td>Route list, Check Balance, diya/mila visit in &lt;1 min</td>
+              <td>Auto-fill next rolling stop, Check Balance, save visit in &lt;1 min</td>
               <td>Mobile</td>
             </tr>
             <tr>
               <td><strong>Sameer</strong></td>
               <td>Owner / Admin</td>
               <td>Laptop / shop PC</td>
-              <td>Ledger, bills, inventory, order → notify helper</td>
+              <td>Rollings &amp; queues, duos, day overrides, ledger, bills</td>
               <td>Backend</td>
             </tr>
             <tr>
-              <td><strong>Accountant</strong> (later)</td>
+              <td><strong>Accountant</strong></td>
               <td>Office</td>
               <td>Desktop</td>
               <td>Collections + month export</td>
@@ -110,55 +110,52 @@
           <thead>
             <tr>
               <th>Capability</th>
-              <th>Helper</th>
+              <th>Field staff</th>
               <th>Admin</th>
               <th>Accountant</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td>Create visit (diya/mila)</td><td>Own</td><td>Yes</td><td>No</td></tr>
+            <tr><td>Create visit (diya/mila)</td><td>Own duo’s rolling</td><td>Yes</td><td>No</td></tr>
             <tr><td>Check Balance / empties</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-            <tr><td>Edit visit</td><td>Own, same day*</td><td>Any</td><td>Payments only</td></tr>
-            <tr><td>New Order → notify</td><td>Receive</td><td>Yes</td><td>No</td></tr>
+            <tr><td>Van load (exclusive lock)</td><td>Own duo only</td><td>Yes</td><td>No</td></tr>
+            <tr><td>See other duo’s van / queue</td><td>No</td><td>Yes</td><td>Read</td></tr>
+            <tr><td>Manage rollings / default duo</td><td>No</td><td>Yes</td><td>No</td></tr>
+            <tr><td>Day product override</td><td>No</td><td>Yes (uses rolling duo)</td><td>No</td></tr>
             <tr><td>Bills / export / inventory</td><td>No</td><td>Yes</td><td>Export / read</td></tr>
-            <tr><td>Manage users / masters</td><td>Read customers</td><td>Yes</td><td>Read</td></tr>
           </tbody>
         </table>
       </div>
-      <p>*Same-day edit default — confirm with owner if stricter lock needed.</p>
+      <p>Driver / Helper are <strong>day labels</strong> on a duo, not separate login roles.</p>
     </section>
 
     <section class="prd-section">
-      <h2>4. Use cases (v1)</h2>
+      <h2>4. Rolling (locked decisions)</h2>
+      <ul>
+        <li><strong>Standard Daily Rolling</strong> — fixed area queue; <strong>repeat every day</strong> with same Driver (+ optional Helper).</li>
+        <li><strong>New Orders Rolling</strong> — for a day; stops <strong>auto-populated</strong> from leftover today’s orders whose customers are <strong>not</strong> on any Standard Daily Rolling.</li>
+        <li><strong>Driver required</strong>; <strong>Helper optional</strong> (driver may run alone).</li>
+        <li>New order for tomorrow on a Standard Daily customer → products/qty <strong>auto-merge</strong> into that stop (admin does not edit the rolling).</li>
+        <li><strong>Van load lock</strong> — one editor at a time when a helper is present; partner warned and blocked.</li>
+        <li><strong>New Visit</strong> auto-fills next pending stop → one-tap Save; ad-hoc allowed.</li>
+        <li>Parallel rollings same day (e.g. North / South); crews isolated from each other.</li>
+      </ul>
+    </section>
+
+    <section class="prd-section">
+      <h2>5. Use cases (v1)</h2>
       <ol>
-        <li><strong>UC-02 Field visit</strong> — customer → Check Balance → diya/mila + collection → save (offline OK).</li>
+        <li><strong>UC-02 Field visit</strong> — auto-fill next stop → Check Balance → diya/mila + collection → save (offline OK).</li>
         <li><strong>UC-03 Check Balance</strong> — money udhari + empty jars before delivery.</li>
-        <li><strong>UC-04 Route list</strong> — ~25 fixed stops by default; search for ad-hoc.</li>
+        <li><strong>UC-04 Rolling queue</strong> — next pending stop prefilled; ad-hoc change customer for walk-ins.</li>
         <li><strong>UC-05 Offline sync</strong> — queue on phone → sync to shop server.</li>
-        <li><strong>UC-06 Admin order</strong> — pick customer + helper → mobile notification.</li>
+        <li><strong>UC-06 Day override</strong> — admin sets extra qty on rolling customer; uses rolling duo (no separate assign).</li>
         <li><strong>UC-07 Monthly bill</strong> — customer lekhajokha → generate from seal template → print.</li>
         <li><strong>UC-08 Ledger</strong> — month view + outstanding drill-down.</li>
-        <li><strong>UC-09 Inventory</strong> — plant lift, delivered, remaining stock.</li>
-        <li><strong>UC-10 Modules</strong> — Attendance, Expenses, Purchases as separate tabs.</li>
-        <li><strong>UC-11 Day trip</strong> — Load at plant → deliver → return unsold + empties (v1).</li>
+        <li><strong>UC-09 Inventory</strong> — plant lift / return per rolling session.</li>
+        <li><strong>UC-11 Rolling session</strong> — Load (locked editor) → deliver queue → return unsold + empties.</li>
+        <li><strong>UC-14 Admin Rolling</strong> — Standard Daily (repeat) vs New Orders (auto leftover), Driver required / Helper optional.</li>
       </ol>
-    </section>
-
-    <section class="prd-section">
-      <h2>5. Functionalities</h2>
-      <ul>
-        <li><strong>Visits / sales</strong> — WhatsApp replace: multi-product diya/mila, collection, remarks, <code>PA-####</code></li>
-        <li><strong>Check Balance</strong> — money dues + empty jars on one screen</li>
-        <li><strong>Route customers</strong> — default list per helper; search for others</li>
-        <li><strong>Offline sync</strong> — save on phone; sync to local shop PC</li>
-        <li><strong>Orders</strong> — admin assigns helper; mobile notification inbox</li>
-        <li><strong>Billing</strong> — customer-month jars given/taken, payments, pending → bill template</li>
-        <li><strong>Ledger / dues</strong> — month register; outstanding; record payment</li>
-        <li><strong>Inventory</strong> — plant lift, chittha, factory remaining</li>
-        <li><strong>Attendance / Salary / Expenses / Purchases</strong> — Excel coverage, cleaner UX</li>
-        <li><strong>Infra</strong> — local server + daily backup; HI/EN on mobile</li>
-        <li><strong>Phase 2</strong> — full Rolling start + advanced multi-vehicle isolation</li>
-      </ul>
     </section>
 
     <section class="prd-section">
@@ -170,13 +167,13 @@
           </thead>
           <tbody>
             <tr><td>M0 Login</td><td>Authenticate</td><td>Phone/email, password — <a href="mobile.html">mockup</a></td></tr>
-            <tr><td>M1 Home</td><td>Today snapshot</td><td>KPIs, New Sale, orders badge, HI/EN</td></tr>
-            <tr><td>M2 New Sale</td><td>Visit entry</td><td>Route list + search, Check Balance, diya/mila lines, collection</td></tr>
+            <tr><td>M1 Home</td><td>Rolling session</td><td>Rolling name, duo, queue progress, van stock, New Visit</td></tr>
+            <tr><td>M1b Load</td><td>Van load</td><td>Shared lines + partner lock banner</td></tr>
+            <tr><td>M2 New Visit</td><td>Visit entry</td><td>Auto-fill next stop + daily products; Save; ad-hoc change</td></tr>
             <tr><td>M3 Check Balance</td><td>Pre-delivery dues</td><td>Money + empty jars + recent hisaab</td></tr>
-            <tr><td>M4 Success</td><td>Confirm</td><td>Visit id, sync status, optional share</td></tr>
-            <tr><td>M5 My Visits</td><td>History</td><td>Today/Week/All + collect balance</td></tr>
-            <tr><td>M6 Orders</td><td>Admin assigns</td><td>Inbox → open visit with customer prefilled</td></tr>
-            <tr><td>M7–M8</td><td>Customers / Products</td><td>Outstanding + empties; rate reference</td></tr>
+            <tr><td>M4 Success</td><td>Confirm</td><td>Visit id, sync status, next stop hint</td></tr>
+            <tr><td>M5 My Visits</td><td>History</td><td>Own duo’s visits today</td></tr>
+            <tr><td>M6 Queue / extras</td><td>Awareness</td><td>Remaining stops; day extras already merged</td></tr>
           </tbody>
         </table>
       </div>
@@ -190,15 +187,13 @@
             <tr><th>Page</th><th>Purpose</th><th>Key elements</th></tr>
           </thead>
           <tbody>
-            <tr><td>Dashboard</td><td>Month health</td><td>KPIs + charts — <a href="backend.html">mockup</a></td></tr>
+            <tr><td>Dashboard</td><td>Day health</td><td>Parallel rollings tiles — <a href="backend.html">mockup</a></td></tr>
+            <tr><td>Rolling</td><td>Queues &amp; duos</td><td>List, detail, reorder stops, default duo, session P&amp;S</td></tr>
             <tr><td>Sales ledger</td><td>Register</td><td>Diya/mila summary, filters, export</td></tr>
-            <tr><td>Outstanding</td><td>Customer dues</td><td>Money + empties → drill-down</td></tr>
-            <tr><td>Orders</td><td>Dispatch</td><td>Customer + helper → notify</td></tr>
+            <tr><td>Orders / overrides</td><td>Day extras</td><td>Override on rolling customer — uses duo</td></tr>
             <tr><td>Billing</td><td>Monthly bill</td><td>Lekhajokha + seal template → print</td></tr>
-            <tr><td>Inventory</td><td>Plant stock</td><td>Lift, delivered, remaining</td></tr>
-            <tr><td>Attendance / Salary</td><td>Excel ATT.</td><td>Daily P/A + month wages</td></tr>
-            <tr><td>Expenses / Purchases</td><td>Cash &amp; stock in</td><td>Separate modules</td></tr>
-            <tr><td>Reports / Users</td><td>Export &amp; access</td><td>Excel parity + invite</td></tr>
+            <tr><td>Customers</td><td>Masters</td><td>Standing daily lines + today override</td></tr>
+            <tr><td>Employees</td><td>Field staff</td><td>Role Field staff; duo slot Driver/Helper</td></tr>
           </tbody>
         </table>
       </div>
@@ -210,21 +205,20 @@
         <li>Visit numbers unique (<code>PA-####</code>); offline ids sync once (idempotent)</li>
         <li>Status from amount paid vs total (Pending / Partial / Paid)</li>
         <li>Empty-jar + money outstanding update after every visit</li>
-        <li>Voided visits kept for audit; excluded from revenue KPIs</li>
-        <li>Helpers see own visits + assigned orders; Admin sees all</li>
+        <li>Field staff see only own duo’s rolling; Admin sees all</li>
+        <li>Van load: exclusive edit lock within duo</li>
         <li>Bill overlay uses client blank bill + seal image (no invented stamp)</li>
       </ul>
     </section>
 
     <section class="prd-section">
-      <h2>9. v1 vs phase 2</h2>
+      <h2>9. Mockups first → app later</h2>
       <p>
-        <strong>v1:</strong> WhatsApp replace, Check Balance, route list, offline sync, order notify,
-        ledger, bill generate, inventory lite, attendance/expenses/purchases, local server + backup.
+        <strong>Now:</strong> HTML mockups (<code>mobile.html</code>, <code>backend.html</code>) + PRD v0.4 for Rolling.
       </p>
       <p>
-        <strong>Phase 2:</strong> Full Rolling start (mandatory godown lift), advanced multi-vehicle
-        isolation, GST/e-invoice, native apps, accountant role build-out.
+        <strong>Next plan:</strong> Vue admin-web + Spring API — Field staff role, Rolling entities,
+        van load lock, auto-fill New Visit.
       </p>
     </section>
 
@@ -234,7 +228,7 @@
         <li>Exact empty-jar formula across Jar / Chilled / Pouch?</li>
         <li>Field access to shop PC: LAN only vs VPN / tunnel?</li>
         <li>Push while LAN-only: FCM/web push vs polling?</li>
-        <li>Helpers edit yesterday’s visits?</li>
+        <li>Field staff edit yesterday’s visits?</li>
         <li>GST / HSN on v1 bills? Dealer vs retail rates?</li>
       </ul>
     </section>

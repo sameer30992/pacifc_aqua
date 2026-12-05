@@ -12,9 +12,11 @@ import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.VisitStatus;
 import com.pacificaqua.domain.enums.PlantTripStatus;
+import com.pacificaqua.domain.enums.RollingSessionStatus;
 import com.pacificaqua.product.FifoInventoryService;
 import com.pacificaqua.product.ProductRules;
 import com.pacificaqua.repo.*;
+import com.pacificaqua.rolling.RollingService;
 import com.pacificaqua.visit.VisitDtos.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -46,6 +48,8 @@ public class VisitService {
   private final ProductRepository products;
   private final UserRepository users;
   private final PlantTripRepository plantTrips;
+  private final RollingSessionRepository rollingSessions;
+  private final RollingService rollingService;
   private final VisitAuditRepository visitAudits;
   private final FifoInventoryService fifo;
   private final ObjectMapper objectMapper;
@@ -60,6 +64,8 @@ public class VisitService {
       ProductRepository products,
       UserRepository users,
       PlantTripRepository plantTrips,
+      RollingSessionRepository rollingSessions,
+      RollingService rollingService,
       VisitAuditRepository visitAudits,
       FifoInventoryService fifo,
       ObjectMapper objectMapper) {
@@ -69,6 +75,8 @@ public class VisitService {
     this.products = products;
     this.users = users;
     this.plantTrips = plantTrips;
+    this.rollingSessions = rollingSessions;
+    this.rollingService = rollingService;
     this.visitAudits = visitAudits;
     this.fifo = fifo;
     this.objectMapper = objectMapper;
@@ -187,23 +195,33 @@ public class VisitService {
     visit.setCreatedBy(me.getId());
     visit.setUpdatedBy(visit.getCreatedBy());
 
-    PlantTrip openTrip = plantTrips
-        .findFirstByHelperIdAndStatusOrderByStartedAtDesc(helperId, PlantTripStatus.LOADED)
-        .orElse(null);
-    if (openTrip != null) {
-      visit.setPlantTripId(openTrip.getId());
-      // Rebuild delivered from active visits so van stock reflects earlier drops on this trip
-      openTrip = rebuildVanFromVisits(openTrip);
+    RollingSession openSession =
+        rollingService.findOpenSessionForUser(helperId).orElse(null);
+    PlantTrip openTrip = null;
+    if (openSession != null) {
+      visit.setRollingId(openSession.getRollingId());
+      visit.setRollingSessionId(openSession.getId());
+      openSession = rebuildRollingVanFromVisits(openSession);
+    } else {
+      openTrip =
+          plantTrips
+              .findFirstByHelperIdAndStatusOrderByStartedAtDesc(helperId, PlantTripStatus.LOADED)
+              .orElse(null);
+      if (openTrip != null) {
+        visit.setPlantTripId(openTrip.getId());
+        // Rebuild delivered from active visits so van stock reflects earlier drops on this trip
+        openTrip = rebuildVanFromVisits(openTrip);
+      }
     }
 
     List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
     boolean anyGiven =
         lineReqs.stream().anyMatch(l -> l.qtyDiya() != null && l.qtyDiya() > 0);
     // Field helpers sell from van only — must have plant load first.
-    if (me.getRole() == UserRole.HELPER && anyGiven && openTrip == null) {
+    if (me.getRole() == UserRole.HELPER && anyGiven && openTrip == null && openSession == null) {
       throw ApiException.badRequest("Load stock from plant before selling");
     }
-    boolean fromVan = openTrip != null;
+    boolean fromVan = openTrip != null || openSession != null;
 
     BigDecimal total = BigDecimal.ZERO;
     Map<Long, Integer> reservedOnBill = new HashMap<>();
@@ -230,7 +248,9 @@ public class VisitService {
       if (qtyDiya > 0) {
         int reserved = reservedOnBill.getOrDefault(product.getId(), 0);
         int need = qtyDiya + reserved;
-        if (fromVan) {
+        if (openSession != null) {
+          assertRollingVanHasStock(openSession, product, need);
+        } else if (fromVan) {
           assertVanHasStock(openTrip, product, need);
         } else {
           assertFactoryHasStock(product, need);
@@ -285,7 +305,10 @@ public class VisitService {
       payment.setRecordedBy(saved.getCreatedBy());
       payments.save(payment);
     }
-    if (openTrip != null) {
+    if (openSession != null) {
+      applyRollingVanDelivery(openSession, saved.getLines(), 1);
+      rollingSessions.save(openSession);
+    } else if (openTrip != null) {
       applyVanDelivery(openTrip, saved.getLines(), 1);
       plantTrips.save(openTrip);
     }
@@ -397,34 +420,49 @@ public class VisitService {
       BigDecimal oldCogs = oldCogsByProduct.getOrDefault(productId, BigDecimal.ZERO);
       int delta = newQty - oldQty;
       BigDecimal newCogs = oldCogs;
-      boolean fromVan = visit.getPlantTripId() != null;
+      boolean fromVan = visit.getPlantTripId() != null || visit.getRollingSessionId() != null;
       if (delta > 0) {
         Product product =
             products.findById(productId)
                 .orElseThrow(() -> ApiException.notFound("Product not found: " + productId));
-        PlantTrip openTrip =
-            helperId == null
-                ? null
-                : plantTrips
-                    .findFirstByHelperIdAndStatusOrderByStartedAtDesc(
-                        helperId, PlantTripStatus.LOADED)
-                    .orElse(null);
-        if (fromVan || openTrip != null) {
-          PlantTrip trip = openTrip;
-          if (trip == null && visit.getPlantTripId() != null) {
-            trip = plantTrips.findById(visit.getPlantTripId()).orElse(null);
-          }
-          if (trip == null || trip.getStatus() != PlantTripStatus.LOADED) {
+        RollingSession openSession =
+            helperId == null ? null : rollingService.findOpenSessionForUser(helperId).orElse(null);
+        if (openSession == null && visit.getRollingSessionId() != null) {
+          openSession = rollingSessions.findById(visit.getRollingSessionId()).orElse(null);
+        }
+        if (openSession != null) {
+          if (openSession.getStatus() != RollingSessionStatus.LOADED) {
             throw ApiException.badRequest(
                 "Cannot increase Given after the van trip is closed");
           }
-          trip = rebuildVanFromVisits(trip);
-          assertVanHasStock(trip, product, delta);
+          openSession = rebuildRollingVanFromVisits(openSession);
+          assertRollingVanHasStock(openSession, product, delta);
           fromVan = true;
-        } else if (me.getRole() == UserRole.HELPER) {
-          throw ApiException.badRequest("Load stock from plant before selling");
         } else {
-          assertFactoryHasStock(product, delta);
+          PlantTrip openTrip =
+              helperId == null
+                  ? null
+                  : plantTrips
+                      .findFirstByHelperIdAndStatusOrderByStartedAtDesc(
+                          helperId, PlantTripStatus.LOADED)
+                      .orElse(null);
+          if (fromVan || openTrip != null) {
+            PlantTrip trip = openTrip;
+            if (trip == null && visit.getPlantTripId() != null) {
+              trip = plantTrips.findById(visit.getPlantTripId()).orElse(null);
+            }
+            if (trip == null || trip.getStatus() != PlantTripStatus.LOADED) {
+              throw ApiException.badRequest(
+                  "Cannot increase Given after the van trip is closed");
+            }
+            trip = rebuildVanFromVisits(trip);
+            assertVanHasStock(trip, product, delta);
+            fromVan = true;
+          } else if (me.getRole() == UserRole.HELPER) {
+            throw ApiException.badRequest("Load stock from plant before selling");
+          } else {
+            assertFactoryHasStock(product, delta);
+          }
         }
         newCogs = oldCogs.add(fifo.consume(productId, delta));
       } else if (delta < 0 && oldQty > 0) {
@@ -485,13 +523,16 @@ public class VisitService {
 
     Visit saved = visits.save(visit);
 
-    // Rebuild open-trip van stock from active visits when linked
-    if (saved.getHelperId() != null) {
+    // Rebuild open van stock from active visits when linked
+    if (saved.getRollingSessionId() != null) {
+      rollingSessions
+          .findById(saved.getRollingSessionId())
+          .filter(s -> s.getStatus() == RollingSessionStatus.LOADED)
+          .ifPresent(this::rebuildRollingVanFromVisits);
+    } else if (saved.getHelperId() != null) {
       plantTrips
           .findFirstByHelperIdAndStatusOrderByStartedAtDesc(saved.getHelperId(), PlantTripStatus.LOADED)
-          .ifPresent(trip -> {
-            rebuildVanFromVisits(trip);
-          });
+          .ifPresent(this::rebuildVanFromVisits);
     }
 
     Map<String, Object> after = snapshot(saved);
@@ -549,8 +590,17 @@ public class VisitService {
     visit.setVoidReason(req.reason());
     visit.setUpdatedBy(SecurityUtils.requireUser().getId());
 
-    // Open trip: delivery didn't happen — always unwind van delivered/empties
-    if (visit.getHelperId() != null) {
+    // Open trip/session: delivery didn't happen — always unwind van delivered/empties
+    if (visit.getRollingSessionId() != null) {
+      rollingSessions
+          .findById(visit.getRollingSessionId())
+          .filter(s -> s.getStatus() == RollingSessionStatus.LOADED)
+          .ifPresent(
+              session -> {
+                applyRollingVanDelivery(session, visit.getLines(), -1);
+                rollingSessions.save(session);
+              });
+    } else if (visit.getHelperId() != null) {
       plantTrips
           .findFirstByHelperIdAndStatusOrderByStartedAtDesc(visit.getHelperId(), PlantTripStatus.LOADED)
           .ifPresent(trip -> {
@@ -561,7 +611,9 @@ public class VisitService {
 
     // Factory stock restore only for admin bills that deducted factory (no van trip).
     // Van visits already unwind van qty above; plant return puts unsold back to factory.
-    if (Boolean.TRUE.equals(req.restoreStock()) && visit.getPlantTripId() == null) {
+    if (Boolean.TRUE.equals(req.restoreStock())
+        && visit.getPlantTripId() == null
+        && visit.getRollingSessionId() == null) {
       restoreFactoryStock(visit.getLines());
     }
 
@@ -596,6 +648,64 @@ public class VisitService {
       map.merge(line.getProductId(), cogs, BigDecimal::add);
     }
     return map;
+  }
+
+  private RollingSession rebuildRollingVanFromVisits(RollingSession session) {
+    Map<Long, long[]> byProduct = new HashMap<>();
+    for (Object[] row : visits.sumGivenEmptyByProductForRollingSession(session.getId())) {
+      Long productId = (Long) row[0];
+      long diya = ((Number) row[1]).longValue();
+      long mila = ((Number) row[2]).longValue();
+      byProduct.put(productId, new long[] {diya, mila});
+    }
+    boolean changed = false;
+    for (RollingSessionLine line : session.getLines()) {
+      long[] sums = byProduct.getOrDefault(line.getProductId(), new long[] {0, 0});
+      int delivered = (int) Math.min(line.getQtyLifted(), Math.max(0, sums[0]));
+      int empties = (int) Math.max(0, sums[1]);
+      if (line.getQtyDelivered() != delivered || line.getQtyEmpties() != empties) {
+        line.setQtyDelivered(delivered);
+        line.setQtyEmpties(empties);
+        changed = true;
+      }
+    }
+    return changed ? rollingSessions.save(session) : session;
+  }
+
+  private void assertRollingVanHasStock(RollingSession session, Product product, int qtyNeeded) {
+    RollingSessionLine tripLine =
+        session.getLines().stream()
+            .filter(l -> product.getId().equals(l.getProductId()))
+            .findFirst()
+            .orElse(null);
+    if (tripLine == null) {
+      throw ApiException.badRequest(product.getName() + " was not loaded on this trip");
+    }
+    int left = Math.max(0, tripLine.getQtyLifted() - tripLine.getQtyDelivered());
+    if (qtyNeeded > left) {
+      throw ApiException.badRequest(
+          left <= 0
+              ? product.getName() + " is not available in the van"
+              : "Only " + left + " " + product.getName() + " left in van");
+    }
+  }
+
+  private void applyRollingVanDelivery(RollingSession session, List<VisitLine> visitLines, int sign) {
+    if (session == null || visitLines == null || visitLines.isEmpty()) return;
+    for (VisitLine vl : visitLines) {
+      int diya = vl.getQtyDiya() == null ? 0 : vl.getQtyDiya();
+      int mila = vl.getQtyMila() == null ? 0 : vl.getQtyMila();
+      if (diya == 0 && mila == 0) continue;
+      RollingSessionLine tripLine =
+          session.getLines().stream()
+              .filter(l -> vl.getProductId().equals(l.getProductId()))
+              .findFirst()
+              .orElse(null);
+      if (tripLine == null) continue;
+      int nextDelivered = Math.max(0, tripLine.getQtyDelivered() + (sign * diya));
+      tripLine.setQtyDelivered(Math.min(tripLine.getQtyLifted(), nextDelivered));
+      tripLine.setQtyEmpties(Math.max(0, tripLine.getQtyEmpties() + (sign * mila)));
+    }
   }
 
   /**

@@ -37,6 +37,15 @@ function maxFor(productId) {
 }
 
 onMounted(async () => {
+  await trip.refreshFromServer()
+  // After plant return, local state is closed with a stale session id — clear it
+  // so "Start trip" creates/reopens load instead of locking a CLOSED session.
+  if (trip.state === 'closed') {
+    trip.startNewTrip()
+  }
+  if (trip.lockHeldByOther) {
+    error.value = `${trip.lockUserName || 'Partner'} is editing van load`
+  }
   const { data } = await http.get('/products', { params: { activeOnly: true } })
   products.value = (data || []).filter((p) => p.status !== 'INACTIVE')
 })
@@ -116,6 +125,10 @@ async function confirmLoad() {
       return
     }
   }
+  if (trip.lockHeldByOther) {
+    error.value = `${trip.lockUserName || 'Partner'} is editing van load`
+    return
+  }
   saving.value = true
   try {
     await trip.confirmLoad(lines, notes.value)
@@ -133,7 +146,12 @@ async function confirmLoad() {
   <div class="screen active">
     <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">← {{ t('home') }}</button>
     <h2 class="screen-title">{{ t('plantOutTitle') }}</h2>
-    <p class="muted" style="margin: -0.35rem 0 0.65rem">{{ t('plantOutHint') }}</p>
+    <p class="muted" style="margin: -0.35rem 0 0.65rem">
+      <template v-if="trip.rollingName">{{ trip.rollingName }} · </template>{{ t('plantOutHint') }}
+    </p>
+    <p v-if="trip.lockHeldByOther" class="form-banner-error" role="alert">
+      {{ trip.lockUserName || 'Partner' }} is editing van load — wait or ask them to unlock
+    </p>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
     <div class="list-card" style="padding: 0.75rem">

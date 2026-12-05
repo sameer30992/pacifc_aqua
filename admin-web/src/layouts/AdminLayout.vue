@@ -140,11 +140,18 @@ const navAll = [
     icon: '<circle cx="9" cy="8" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 18.2c.4-2.6 2.3-4 4.2-4s3.8 1.4 4.2 4M16.2 9.2a2.1 2.1 0 1 0 0-4.2M19.5 18.2c-.3-2-1.6-3.2-3.3-3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   },
   {
+    name: 'rolling',
+    code: 'Rolling',
+    desc: 'Queues · crew · van',
+    tip: 'Rolling',
+    icon: '<path d="M3.8 16.5h12.4V8.2H8.6L6.4 5.8H3.8v10.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 11.2h2.5l1.5 2.3v3H16.2M7.2 18.8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm10.4 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  },
+  {
     name: 'plant-trips',
     code: 'Plant trips',
-    desc: 'Load / return',
-    tip: 'Plant trips',
-    icon: '<path d="M3.8 16.5h12.4V8.2H8.6L6.4 5.8H3.8v10.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 11.2h2.5l1.5 2.3v3H16.2M7.2 18.8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm10.4 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    desc: 'Legacy load',
+    tip: 'Plant trips (legacy)',
+    icon: '<path d="M4 7h16M4 12h10M4 17h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   },
   {
     name: 'products',
@@ -156,7 +163,7 @@ const navAll = [
   {
     name: 'employees',
     code: 'Employees',
-    desc: 'Helper / admin / …',
+    desc: 'Field staff / admin / …',
     tip: 'Employees',
     staffOnly: true,
     icon: '<circle cx="12" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.2 18.5c.6-3 2.8-4.6 5.8-4.6s5.2 1.6 5.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5 7.2h2.8M18.9 5.8v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
@@ -351,7 +358,11 @@ watch(collapsed, hideNavTip)
           :key="item.name"
           type="button"
           class="has-tip"
-          :class="{ active: route.name === item.name || (item.name === 'dashboard' && route.name === 'dashboard') }"
+          :class="{
+            active:
+              route.name === item.name ||
+              (item.name === 'rolling' && route.name === 'rolling-detail'),
+          }"
           :data-tip="item.tip"
           :data-tab="item.name"
           @click="go(item.name)"

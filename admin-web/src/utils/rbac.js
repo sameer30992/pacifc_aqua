@@ -11,7 +11,7 @@ export const ROLE_LABELS = {
   SUPERADMIN: 'Super admin',
   ADMIN: 'Admin',
   ACCOUNTANT: 'Accountant',
-  HELPER: 'Helper',
+  HELPER: 'Field staff',
 }
 
 export function roleRank(role) {
