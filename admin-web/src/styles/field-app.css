@@ -1199,7 +1199,7 @@
 
 .field-app .helper-home .van-stock {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.45rem;
   margin-top: 0.85rem;
   padding: 0.7rem 0.55rem;
@@ -1651,7 +1651,7 @@
 
 .field-app .plant-in-stats {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 0.5rem;
   margin-top: 0.65rem;
   padding-top: 0.65rem;

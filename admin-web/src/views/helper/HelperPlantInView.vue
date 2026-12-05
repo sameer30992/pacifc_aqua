@@ -50,13 +50,6 @@ function lineIcon(l) {
 
 const unsoldLines = computed(() => trip.lines.filter((l) => expectedFor(l) > 0))
 const hasUnsold = computed(() => unsoldLines.value.length > 0)
-const cashLabel = computed(() =>
-  new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(trip.cashInHand || 0),
-)
 
 function adjust(id, d) {
   returns[id] = Math.max(0, (returns[id] || 0) + d)
@@ -157,10 +150,6 @@ async function confirmReturn() {
         <div>
           <span>{{ t('sumEmpty') }}</span>
           <strong>{{ trip.emptiesInVan || 0 }}</strong>
-        </div>
-        <div>
-          <span>{{ t('sumCash') }}</span>
-          <strong>{{ cashLabel }}</strong>
         </div>
       </div>
     </section>

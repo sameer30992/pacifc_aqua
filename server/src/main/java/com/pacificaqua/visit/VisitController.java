@@ -4,6 +4,7 @@ import com.pacificaqua.common.PageResponse;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.visit.VisitDtos.*;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,9 +33,26 @@ public class VisitController {
     return service.list(from, to, q, status, area, helperId, tripId, productId, page, size);
   }
 
+  @GetMapping("/{id}")
+  public VisitResponse get(@PathVariable Long id) {
+    return service.get(id);
+  }
+
+  @GetMapping("/{id}/audits")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  public List<VisitAuditResponse> audits(@PathVariable Long id) {
+    return service.audits(id);
+  }
+
   @PostMapping
   public VisitResponse create(@Valid @RequestBody CreateVisitRequest request) {
     return service.create(request);
+  }
+
+  @PutMapping("/{id}")
+  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  public VisitResponse update(@PathVariable Long id, @Valid @RequestBody UpdateVisitRequest request) {
+    return service.update(id, request);
   }
 
   @PostMapping("/{id}/payments")

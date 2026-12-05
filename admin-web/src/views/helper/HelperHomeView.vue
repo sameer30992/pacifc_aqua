@@ -274,10 +274,6 @@ onMounted(async () => {
       </div>
       <div class="van-stock">
         <div>
-          <span>{{ t('vanCash') }}</span>
-          <strong>{{ inr(trip.cashInHand) }}</strong>
-        </div>
-        <div>
           <span>{{ t('vanEmpty') }}</span>
           <strong>{{ trip.emptiesInVan }}</strong>
         </div>

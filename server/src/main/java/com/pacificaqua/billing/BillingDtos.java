@@ -15,7 +15,11 @@ public final class BillingDtos {
       Map<String, Integer> givenByProduct,
       BigDecimal amount,
       BigDecimal paid,
-      BigDecimal balance) {}
+      BigDecimal balance,
+      /** True when this P&S entry was already included on a tax invoice. */
+      boolean billed,
+      Long billedInvoiceId,
+      String billedInvoiceNo) {}
 
   public record CustomerLedger(
       Long customerId,
@@ -31,21 +35,43 @@ public final class BillingDtos {
       List<LedgerLine> lines,
       BigDecimal totalAmount,
       BigDecimal totalPaid,
-      BigDecimal totalBalance) {}
+      BigDecimal totalBalance,
+      /** Count of unbilled P&S rows in the selected months. */
+      int unbilledCount) {}
 
   /**
-   * @param years selected calendar years (for label / sequence)
+   * @param years selected calendar years
    * @param months selected calendar months 1–12
-   * @param cumulative when true, include all visits from the start through the latest selected month
+   * @param persist when true, assign invoice no., save invoice, mark visits billed
    */
   public record GenerateBillRequest(
       Long customerId,
       List<Integer> years,
       List<Integer> months,
-      Boolean cumulative) {}
+      Boolean persist) {}
+
+  public record BillLine(
+      int nos,
+      String hsn,
+      String description,
+      int qty,
+      BigDecimal rate,
+      BigDecimal amount) {}
 
   public record BillPreview(
       String billNo,
+      boolean persisted,
+      String periodLabel,
       CustomerLedger ledger,
+      List<BillLine> productLines,
       String amountInWords) {}
+
+  public record InvoiceSummary(
+      Long id,
+      String invoiceNo,
+      Instant invoiceAt,
+      String periodLabel,
+      BigDecimal amountTotal,
+      BigDecimal amountPaid,
+      BigDecimal balanceDue) {}
 }

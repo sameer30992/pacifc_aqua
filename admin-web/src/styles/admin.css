@@ -6140,15 +6140,18 @@ a.cust-line:hover {
   justify-content: space-between;
   align-items: flex-end;
   gap: 1rem;
-  margin-top: 0.85rem;
-  padding-top: 0.45rem;
+  margin-top: 1.35rem;
+  padding-top: 0.85rem;
   border-top: 1px dashed #bbb;
+  clear: both;
 }
 
 .bill-foot-note {
   font-size: 0.58rem;
   color: #666;
   line-height: 1.4;
+  max-width: 55%;
+  padding-bottom: 0.15rem;
 }
 
 .bill-foot-note p {
@@ -6157,13 +6160,19 @@ a.cust-line:hover {
 
 .bill-sign {
   position: relative;
+  flex: 0 0 auto;
   min-width: 9.5rem;
   text-align: center;
-  padding-top: 2.4rem;
+  padding-top: 0.35rem;
   border-top: 1px solid #333;
   font-size: 0.65rem;
   font-weight: 700;
   color: #444;
+}
+
+/* Reserve room so the seal sits above the signature line, not over Balance due */
+.bill-sheet.with-seal .bill-sign {
+  padding-top: 5.75rem;
 }
 
 .bill-sign small {
@@ -6178,8 +6187,11 @@ a.cust-line:hover {
   display: none;
   position: absolute;
   left: 50%;
-  top: 0.15rem;
-  transform: translate(-50%, -55%);
+  top: 0.2rem;
+  transform: translateX(-50%);
+  width: 5.25rem;
+  height: 5.25rem;
+  object-fit: contain;
   opacity: 0.92;
   pointer-events: none;
 }
@@ -8585,6 +8597,151 @@ body:has(.new-order-modal) {
 .omi-trash {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2'/%3E%3C/svg%3E");
+}
+
+.omi-history {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9'/%3E%3Cpath d='M3 4v5h5'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9'/%3E%3Cpath d='M3 4v5h5'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+
+.visit-audit-modal .visit-audit-panel {
+  width: min(28rem, calc(100vw - 1.5rem));
+  max-height: min(80vh, 36rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.visit-audit-body {
+  padding: 0.75rem 1rem 1rem;
+  overflow: auto;
+}
+
+.visit-audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.visit-audit-item {
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  background: #fff;
+}
+
+.visit-audit-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+  font-size: 0.78rem;
+}
+
+.visit-audit-summary {
+  margin: 0.25rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--deep);
+}
+
+.bill-ledger-table .order-menu-btn {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.bill-ledger-when {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  align-items: flex-start;
+}
+
+.bill-billed-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bill-ledger-table tr.is-billed td {
+  background: #fafbff;
+}
+
+.prev-bills-modal .prev-bills-panel {
+  width: min(32rem, calc(100vw - 1.5rem));
+  max-height: min(80vh, 40rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.prev-bills-body {
+  padding: 0.75rem 1rem 1rem;
+  overflow: auto;
+}
+
+.prev-bills-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.prev-bills-item {
+  width: 100%;
+  display: grid;
+  gap: 0.35rem;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: #fff;
+  padding: 0.65rem 0.75rem;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.prev-bills-item:hover:not(:disabled) {
+  border-color: var(--mid);
+  background: #f8fafc;
+}
+
+.prev-bills-item:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.prev-bills-item-main,
+.prev-bills-item-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.prev-bills-item-main strong {
+  font-size: 0.82rem;
+}
+
+.prev-bills-item-main .muted,
+.prev-bills-item-meta {
+  font-size: 0.7rem;
+}
+
+.prev-bills-item-meta strong {
+  font-size: 0.78rem;
+  font-weight: 800;
 }
 
 .customers-dense .order-menu-cell {

@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useHelpersStore } from '@/stores/helpers'
 import { ROLE_LABELS } from '@/utils/rbac'
 import { apiErrorMessage } from '@/utils/apiError'
+import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
 
 const auth = useAuthStore()
 const helpersStore = useHelpersStore()
@@ -32,15 +33,21 @@ function onPhoneInput(ev) {
     .slice(0, 10)
 }
 
-function onPhotoFile(ev) {
-  const file = ev.target.files?.[0]
+async function onPhotoFile(ev) {
+  const input = ev.target
+  const file = input?.files?.[0]
   if (!file) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    photoPreview.value = String(reader.result || '')
+  error.value = ''
+  try {
+    photoPreview.value = await readImageAsDataUrl(file)
     photoDirty.value = true
+  } catch (err) {
+    error.value = err?.message || `Image must be under ${MAX_IMAGE_LABEL}`
+    photoPreview.value = auth.user?.avatarPath || ''
+    photoDirty.value = false
+  } finally {
+    if (input) input.value = ''
   }
-  reader.readAsDataURL(file)
 }
 
 function clearPhoto() {
@@ -138,6 +145,7 @@ async function save() {
             <img v-else :src="photoPreview" alt="" />
           </div>
           <div class="profile-photo-actions">
+            <p class="muted" style="margin:0 0 0.35rem">Max {{ MAX_IMAGE_LABEL }}</p>
             <input ref="photoFile" type="file" accept="image/*" hidden @change="onPhotoFile" />
             <button type="button" class="btn btn-ghost btn-sm" @click="photoFile?.click()">
               Choose photo

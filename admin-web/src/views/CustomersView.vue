@@ -9,6 +9,7 @@ import TablePager from '@/components/TablePager.vue'
 import { customerInitials, avatarTone } from '@/utils/avatar'
 import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
+import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
 
 const router = useRouter()
 const customersStore = useCustomersStore()
@@ -238,15 +239,22 @@ function onPhoneInput(ev) {
     .slice(0, 10)
 }
 
-function onPhotoFile(e) {
-  const file = e.target.files?.[0]
+async function onPhotoFile(e) {
+  const input = e.target
+  const file = input?.files?.[0]
   if (!file) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    photoPreview.value = String(reader.result || '')
-    form.avatarPath = photoPreview.value
+  error.value = ''
+  try {
+    const dataUrl = await readImageAsDataUrl(file)
+    photoPreview.value = dataUrl
+    form.avatarPath = dataUrl
+  } catch (err) {
+    error.value = err?.message || `Image must be under ${MAX_IMAGE_LABEL}`
+    photoPreview.value = ''
+    form.avatarPath = ''
+  } finally {
+    if (input) input.value = ''
   }
-  reader.readAsDataURL(file)
 }
 
 function clearPhoto() {
@@ -571,7 +579,7 @@ onBeforeUnmount(() => {
                   <template v-else>{{ customerInitials(form.name) }}</template>
                 </div>
                 <div class="profile-photo-actions">
-                  <p class="muted">Optional · billing, orders &amp; lists</p>
+                  <p class="muted">Optional · max {{ MAX_IMAGE_LABEL }} · billing, orders &amp; lists</p>
                   <input ref="custPhotoFile" type="file" accept="image/*" hidden @change="onPhotoFile" />
                   <button type="button" class="btn btn-ghost btn-sm" @click="$refs.custPhotoFile.click()">
                     Choose photo

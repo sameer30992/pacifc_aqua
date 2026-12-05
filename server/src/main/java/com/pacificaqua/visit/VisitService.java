@@ -1,10 +1,13 @@
 package com.pacificaqua.visit;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pacificaqua.auth.SecurityUtils;
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.common.MoneyLimits;
 import com.pacificaqua.common.PageResponse;
 import com.pacificaqua.domain.*;
+import com.pacificaqua.domain.enums.PaymentMode;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.VisitStatus;
@@ -18,8 +21,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +44,8 @@ public class VisitService {
   private final ProductRepository products;
   private final UserRepository users;
   private final PlantTripRepository plantTrips;
+  private final VisitAuditRepository visitAudits;
+  private final ObjectMapper objectMapper;
 
   @PersistenceContext
   private EntityManager em;
@@ -49,13 +56,17 @@ public class VisitService {
       CustomerRepository customers,
       ProductRepository products,
       UserRepository users,
-      PlantTripRepository plantTrips) {
+      PlantTripRepository plantTrips,
+      VisitAuditRepository visitAudits,
+      ObjectMapper objectMapper) {
     this.visits = visits;
     this.payments = payments;
     this.customers = customers;
     this.products = products;
     this.users = users;
     this.plantTrips = plantTrips;
+    this.visitAudits = visitAudits;
+    this.objectMapper = objectMapper;
   }
 
   @Transactional(readOnly = true)
@@ -257,6 +268,143 @@ public class VisitService {
       applyVanDelivery(openTrip, saved.getLines(), 1);
       plantTrips.save(openTrip);
     }
+    writeAudit(saved, "CREATE", null, snapshot(saved), "Created bill entry " + saved.getVisitNo());
+    return toDto(saved);
+  }
+
+  @Transactional(readOnly = true)
+  public VisitResponse get(Long id) {
+    Visit visit = visits.findById(id).orElseThrow(() -> ApiException.notFound("Visit not found"));
+    return toDto(visit);
+  }
+
+  @Transactional(readOnly = true)
+  public List<VisitAuditResponse> audits(Long id) {
+    if (!visits.existsById(id)) {
+      throw ApiException.notFound("Visit not found");
+    }
+    return visitAudits.findByVisitIdOrderByCreatedAtDesc(id).stream()
+        .map(a -> new VisitAuditResponse(
+            a.getId(),
+            a.getVisitId(),
+            a.getAction(),
+            a.getActorId(),
+            a.getActorName(),
+            a.getSummary(),
+            a.getBeforeJson(),
+            a.getAfterJson(),
+            a.getCreatedAt()))
+        .toList();
+  }
+
+  @Transactional
+  public VisitResponse update(Long id, UpdateVisitRequest req) {
+    Visit visit = visits.findById(id).orElseThrow(() -> ApiException.notFound("Visit not found"));
+    if (visit.getStatus() != VisitStatus.ACTIVE) {
+      throw ApiException.badRequest("Cannot edit a void visit");
+    }
+    if (visit.getBilledInvoiceId() != null) {
+      throw ApiException.badRequest("This P&S entry is already billed and cannot be edited");
+    }
+
+    Map<String, Object> before = snapshot(visit);
+    Map<Long, Integer> oldDiyaByProduct = diyaByProduct(visit.getLines());
+
+    var me = SecurityUtils.requireUser();
+    Long helperId = req.helperId() != null ? req.helperId() : visit.getHelperId();
+    if (me.getRole() == UserRole.HELPER) {
+      helperId = me.getId();
+    }
+
+    Instant visitAt = req.visitAt() != null ? req.visitAt() : visit.getVisitAt();
+    visit.setHelperId(helperId);
+    visit.setVisitAt(visitAt);
+    visit.setPaymentMode(req.paymentMode());
+    visit.setRemarks(req.remarks());
+    visit.setUpdatedBy(me.getId());
+
+    // Clear lines then rebuild (orphanRemoval)
+    visit.getLines().clear();
+    em.flush();
+
+    BigDecimal total = BigDecimal.ZERO;
+    List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
+    for (LineRequest lineReq : lineReqs) {
+      int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
+      int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
+      if (qtyDiya < 0 || qtyMila < 0) {
+        throw ApiException.badRequest("Quantities cannot be negative");
+      }
+      Product product = products.findById(lineReq.productId())
+          .orElseThrow(() -> ApiException.notFound("Product not found: " + lineReq.productId()));
+      if (qtyMila > 0 && !ProductRules.allowsEmptyReturn(product)) {
+        throw ApiException.badRequest(
+            "Empty return is only for jars · not allowed for " + product.getName());
+      }
+      if (!ProductRules.allowsEmptyReturn(product)) {
+        qtyMila = 0;
+      }
+      if (qtyDiya == 0 && qtyMila == 0) {
+        throw ApiException.badRequest(
+            "Each line needs Given or Empty qty · " + product.getName());
+      }
+      VisitLine line = new VisitLine();
+      line.setProductId(product.getId());
+      line.setProductNameSnap(product.getName());
+      line.setRateSnap(product.getDefaultRate());
+      line.setQtyDiya(qtyDiya);
+      line.setQtyMila(qtyMila);
+      BigDecimal lineAmount = product.getDefaultRate().multiply(BigDecimal.valueOf(qtyDiya));
+      line.setLineAmount(lineAmount);
+      total = total.add(lineAmount);
+      visit.addLine(line);
+    }
+
+    BigDecimal paid = req.amountPaid() == null ? BigDecimal.ZERO : req.amountPaid();
+    if (paid.compareTo(BigDecimal.ZERO) < 0) {
+      throw ApiException.badRequest("Amount paid cannot be negative");
+    }
+    MoneyLimits.requireInRange(total, "Bill total");
+    MoneyLimits.requireInRange(paid, "Amount collected");
+    boolean paymentOnly = visit.getLines().isEmpty();
+    if (paymentOnly && paid.compareTo(BigDecimal.ZERO) <= 0) {
+      throw ApiException.badRequest("Add at least one product or a payment amount");
+    }
+    BigDecimal balance = total.subtract(paid);
+    MoneyLimits.requireInRange(balance, "Bill balance");
+
+    visit.setAmountTotal(total);
+    visit.setAmountPaid(paid);
+    visit.setBalance(balance);
+    visit.setPaymentStatus(statusFor(total, paid));
+
+    // Factory stock: apply net delta vs previous Given qty
+    Map<Long, Integer> newDiyaByProduct = diyaByProduct(visit.getLines());
+    Set<Long> productIds = new HashSet<>();
+    productIds.addAll(oldDiyaByProduct.keySet());
+    productIds.addAll(newDiyaByProduct.keySet());
+    for (Long productId : productIds) {
+      int delta = newDiyaByProduct.getOrDefault(productId, 0) - oldDiyaByProduct.getOrDefault(productId, 0);
+      if (delta == 0) continue;
+      products.findById(productId).ifPresent(product ->
+          product.setStock(Math.max(0, product.getStock() - delta)));
+    }
+
+    syncVisitPayments(visit, paid, req.paymentMode(), me.getId());
+
+    Visit saved = visits.save(visit);
+
+    // Rebuild open-trip van stock from active visits when linked
+    if (saved.getHelperId() != null) {
+      plantTrips
+          .findFirstByHelperIdAndStatusOrderByStartedAtDesc(saved.getHelperId(), PlantTripStatus.LOADED)
+          .ifPresent(trip -> {
+            rebuildVanFromVisits(trip);
+          });
+    }
+
+    Map<String, Object> after = snapshot(saved);
+    writeAudit(saved, "UPDATE", before, after, summarizeUpdate(before, after));
     return toDto(saved);
   }
 
@@ -266,6 +414,7 @@ public class VisitService {
     if (visit.getStatus() != VisitStatus.ACTIVE) throw ApiException.badRequest("Visit is void");
     if (req.amount().compareTo(BigDecimal.ZERO) <= 0) throw ApiException.badRequest("Amount must be > 0");
     MoneyLimits.requireInRange(req.amount(), "Payment amount");
+    Map<String, Object> before = snapshot(visit);
     BigDecimal newPaid = visit.getAmountPaid().add(req.amount());
     MoneyLimits.requireInRange(newPaid, "Amount paid");
     if (newPaid.compareTo(visit.getAmountTotal()) > 0) {
@@ -284,7 +433,14 @@ public class VisitService {
     payment.setPaidAt(Instant.now());
     payment.setRecordedBy(visit.getUpdatedBy());
     payments.save(payment);
-    return toDto(visits.save(visit));
+    Visit saved = visits.save(visit);
+    writeAudit(
+        saved,
+        "UPDATE",
+        before,
+        snapshot(saved),
+        "Added payment " + req.amount());
+    return toDto(saved);
   }
 
   @Transactional
@@ -293,6 +449,11 @@ public class VisitService {
     if (visit.getStatus() == VisitStatus.VOID) {
       return toDto(visit);
     }
+    if (visit.getBilledInvoiceId() != null) {
+      throw ApiException.badRequest(
+          "This P&S entry is already billed and cannot be removed from the ledger");
+    }
+    Map<String, Object> before = snapshot(visit);
     visit.setStatus(VisitStatus.VOID);
     visit.setVoidReason(req.reason());
     visit.setUpdatedBy(SecurityUtils.requireUser().getId());
@@ -312,7 +473,12 @@ public class VisitService {
       restoreFactoryStock(visit.getLines());
     }
 
-    return toDto(visits.save(visit));
+    Visit saved = visits.save(visit);
+    String summary = "Removed bill entry"
+        + (Boolean.TRUE.equals(req.restoreStock()) ? " · stock restored" : "")
+        + (req.reason() != null && !req.reason().isBlank() ? " · " + req.reason().trim() : "");
+    writeAudit(saved, "VOID", before, snapshot(saved), summary);
+    return toDto(saved);
   }
 
   private void restoreFactoryStock(List<VisitLine> visitLines) {
@@ -462,6 +628,132 @@ public class VisitService {
       map.put(idFn.apply(item), item);
     }
     return map;
+  }
+
+  private void syncVisitPayments(Visit visit, BigDecimal paid, PaymentMode mode, Long actorId) {
+    payments.deleteByVisitId(visit.getId());
+    if (paid.compareTo(BigDecimal.ZERO) > 0) {
+      Payment payment = new Payment();
+      payment.setVisitId(visit.getId());
+      payment.setAmount(paid);
+      payment.setMode(mode);
+      payment.setPaidAt(visit.getVisitAt());
+      payment.setRecordedBy(actorId);
+      payments.save(payment);
+    }
+  }
+
+  private static Map<Long, Integer> diyaByProduct(List<VisitLine> lines) {
+    Map<Long, Integer> map = new HashMap<>();
+    if (lines == null) return map;
+    for (VisitLine line : lines) {
+      if (line.getProductId() == null) continue;
+      int diya = line.getQtyDiya() == null ? 0 : line.getQtyDiya();
+      map.merge(line.getProductId(), diya, Integer::sum);
+    }
+    return map;
+  }
+
+  private Map<String, Object> snapshot(Visit visit) {
+    Map<String, Object> snap = new LinkedHashMap<>();
+    snap.put("visitNo", visit.getVisitNo());
+    snap.put("visitAt", visit.getVisitAt() == null ? null : visit.getVisitAt().toString());
+    snap.put("helperId", visit.getHelperId());
+    snap.put("paymentMode", visit.getPaymentMode() == null ? null : visit.getPaymentMode().name());
+    snap.put("paymentStatus", visit.getPaymentStatus() == null ? null : visit.getPaymentStatus().name());
+    snap.put("amountTotal", visit.getAmountTotal());
+    snap.put("amountPaid", visit.getAmountPaid());
+    snap.put("balance", visit.getBalance());
+    snap.put("remarks", visit.getRemarks());
+    snap.put("status", visit.getStatus() == null ? null : visit.getStatus().name());
+    List<Map<String, Object>> lines = new ArrayList<>();
+    if (visit.getLines() != null) {
+      for (VisitLine line : visit.getLines()) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("productId", line.getProductId());
+        row.put("productName", line.getProductNameSnap());
+        row.put("rate", line.getRateSnap());
+        row.put("qtyDiya", line.getQtyDiya());
+        row.put("qtyMila", line.getQtyMila());
+        row.put("lineAmount", line.getLineAmount());
+        lines.add(row);
+      }
+    }
+    snap.put("lines", lines);
+    return snap;
+  }
+
+  private void writeAudit(
+      Visit visit,
+      String action,
+      Map<String, Object> before,
+      Map<String, Object> after,
+      String summary) {
+    var me = SecurityUtils.requireUser();
+    VisitAudit audit = new VisitAudit();
+    audit.setVisitId(visit.getId());
+    audit.setAction(action);
+    audit.setActorId(me.getId());
+    audit.setActorName(me.getName());
+    audit.setSummary(blank(summary));
+    audit.setBeforeJson(toJson(before));
+    audit.setAfterJson(toJson(after));
+    visitAudits.save(audit);
+  }
+
+  private String toJson(Map<String, Object> value) {
+    return jsonValue(value);
+  }
+
+  private String jsonValue(Object value) {
+    if (value == null) return null;
+    try {
+      return objectMapper.writeValueAsString(value);
+    } catch (JsonProcessingException e) {
+      return null;
+    }
+  }
+
+  private String summarizeUpdate(Map<String, Object> before, Map<String, Object> after) {
+    List<String> parts = new ArrayList<>();
+    if (before == null || after == null) return "Updated bill entry";
+    if (!eq(before.get("visitAt"), after.get("visitAt"))) parts.add("date");
+    if (!eq(before.get("amountPaid"), after.get("amountPaid"))) parts.add("amount paid");
+    if (!eq(before.get("amountTotal"), after.get("amountTotal"))) parts.add("bill total");
+    if (!eq(before.get("paymentMode"), after.get("paymentMode"))) parts.add("payment mode");
+    if (!eq(before.get("remarks"), after.get("remarks"))) parts.add("remarks");
+    if (!eq(before.get("helperId"), after.get("helperId"))) parts.add("helper");
+    if (!eq(jsonValue(lineFingerprint(before)), jsonValue(lineFingerprint(after)))) {
+      parts.add("products");
+    }
+    if (parts.isEmpty()) return "Updated bill entry";
+    return "Updated " + String.join(", ", parts);
+  }
+
+  private static List<Map<String, Object>> lineFingerprint(Map<String, Object> snap) {
+    Object raw = snap.get("lines");
+    if (!(raw instanceof List<?> list)) return List.of();
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (Object item : list) {
+      if (!(item instanceof Map<?, ?> m)) continue;
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("productId", m.get("productId"));
+      row.put("qtyDiya", m.get("qtyDiya"));
+      row.put("qtyMila", m.get("qtyMila"));
+      Object rate = m.get("rate");
+      row.put("rate", rate instanceof BigDecimal bd ? bd.stripTrailingZeros().toPlainString() : rate);
+      out.add(row);
+    }
+    return out;
+  }
+
+  private static boolean eq(Object a, Object b) {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    if (a instanceof BigDecimal ba && b instanceof BigDecimal bb) {
+      return ba.compareTo(bb) == 0;
+    }
+    return a.equals(b);
   }
 
   private static String blank(String s) {

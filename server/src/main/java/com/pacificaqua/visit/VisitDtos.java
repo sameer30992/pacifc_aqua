@@ -49,6 +49,19 @@ public final class VisitDtos {
       /** When true, add Given qty back to factory product stock. */
       Boolean restoreStock) {}
 
+  public record UpdateVisitRequest(
+      Long helperId,
+      Instant visitAt,
+      @NotNull @Valid List<LineRequest> lines,
+      @NotNull
+          @Digits(
+              integer = 10,
+              fraction = 2,
+              message = "is too large (max ₹9,99,99,99,999.99)")
+          BigDecimal amountPaid,
+      @NotNull PaymentMode paymentMode,
+      @Size(max = 500) String remarks) {}
+
   public record LineResponse(
       Long productId,
       String productName,
@@ -79,4 +92,15 @@ public final class VisitDtos {
       String remarks,
       VisitStatus status,
       List<LineResponse> lines) {}
+
+  public record VisitAuditResponse(
+      Long id,
+      Long visitId,
+      String action,
+      Long actorId,
+      String actorName,
+      String summary,
+      String beforeJson,
+      String afterJson,
+      Instant createdAt) {}
 }

@@ -5,6 +5,7 @@ import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import IosSelectField from '@/components/IosSelectField.vue'
 import TablePager from '@/components/TablePager.vue'
 import { apiErrorMessage } from '@/utils/apiError'
+import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
 
 const UNIT_OPTIONS = [
   { value: 'jar', label: 'Jar', sub: 'Returnable · empties allowed' },
@@ -198,14 +199,19 @@ function openEdit(p) {
   showForm.value = true
 }
 
-function onPhotoFile(ev) {
-  const file = ev.target.files?.[0]
+async function onPhotoFile(ev) {
+  const input = ev.target
+  const file = input?.files?.[0]
   if (!file) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    form.imagePath = String(reader.result || '')
+  error.value = ''
+  try {
+    form.imagePath = await readImageAsDataUrl(file)
+  } catch (err) {
+    error.value = err?.message || `Image must be under ${MAX_IMAGE_LABEL}`
+    form.imagePath = ''
+  } finally {
+    if (input) input.value = ''
   }
-  reader.readAsDataURL(file)
 }
 
 function clearPhoto() {
@@ -438,7 +444,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <p class="muted product-image-hint">Optional · upload a new product photo</p>
+        <p class="muted product-image-hint">Optional · max {{ MAX_IMAGE_LABEL }}</p>
       </div>
 
       <div class="form-actions">

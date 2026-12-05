@@ -38,14 +38,27 @@ const displayCustomer = computed(() => {
 
 const helpers = computed(() => helpersStore.list)
 const showAdd = ref(false)
+const editingVisitId = ref(null)
+/** When editing, prior due shown in modal excludes this visit's balance. */
+const editPriorDue = ref(null)
 const showBillPreview = ref(false)
 const billWithSeal = ref(false)
 const billPreviewBusy = ref(false)
+const showPrevBills = ref(false)
+const prevBills = ref([])
+const prevBillsBusy = ref(false)
 const monthMenuOpen = ref(false)
 const yearMenuOpen = ref(false)
 const monthBtnEl = ref(null)
 const yearBtnEl = ref(null)
 const periodMenuPos = ref({ top: 0, left: 0, minWidth: 184 })
+const openMenuVisitId = ref(null)
+const menuPos = ref({ top: 0, left: 0 })
+const showAudit = ref(false)
+const auditVisitId = ref(null)
+const auditVisitNo = ref('')
+const auditRows = ref([])
+const auditBusy = ref(false)
 const page = ref(0)
 const pageSize = ref(25)
 const pageSizeOptions = [10, 25, 50, 100]
@@ -240,15 +253,30 @@ function onLedgerPageSize(n) {
 const visitCustomer = computed(() => {
   const c = displayCustomer.value
   if (!c) return null
+  const due =
+    editPriorDue.value != null ? editPriorDue.value : c.outstanding
   return {
     name: c.name,
     avatarPath: c.avatarPath,
     phone: c.phone,
     cardNo: c.cardNo,
-    due: c.outstanding,
+    due,
     area: c.cityArea,
   }
 })
+
+const openMenuLine = computed(() => {
+  if (openMenuVisitId.value == null || !ledger.value?.lines) return null
+  return ledger.value.lines.find((l) => l.visitId === openMenuVisitId.value) || null
+})
+
+const visitModalTitle = computed(() =>
+  editingVisitId.value ? 'Edit entry' : 'Add entry',
+)
+
+const visitModalSubmitLabel = computed(() =>
+  editingVisitId.value ? 'Save changes' : 'Save entry',
+)
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -361,6 +389,38 @@ function onDocPointerDown(ev) {
   if (t.closest('.bill-period-multi')) return
   if (t.closest('.bill-period-multi-menu-float')) return
   closePeriodMenus()
+  if (t.closest('.order-menu, .order-menu-panel')) return
+  closeRowMenus()
+}
+
+function placeRowMenu(event) {
+  const btn = event?.currentTarget
+  if (!(btn instanceof Element)) return
+  const r = btn.getBoundingClientRect()
+  const panelW = 168
+  const panelH = 132
+  let left = r.right - panelW
+  if (left < 8) left = 8
+  if (left + panelW > window.innerWidth - 8) left = window.innerWidth - panelW - 8
+  let top = r.bottom + 6
+  if (top + panelH > window.innerHeight - 8) {
+    top = Math.max(8, r.top - panelH - 6)
+  }
+  menuPos.value = { top, left }
+}
+
+function toggleRowMenu(visitId, event) {
+  event?.stopPropagation()
+  if (openMenuVisitId.value === visitId) {
+    openMenuVisitId.value = null
+    return
+  }
+  placeRowMenu(event)
+  openMenuVisitId.value = visitId
+}
+
+function closeRowMenus() {
+  openMenuVisitId.value = null
 }
 
 function onPeriodMenuReposition() {
@@ -377,7 +437,7 @@ async function selectCustomer(c) {
   await loadLedger()
 }
 
-async function loadLedger() {
+async function loadLedger({ keepBill = false } = {}) {
   if (!selected.value) return
   if (!selectedMonths.value.length || !selectedYears.value.length) {
     ledger.value = null
@@ -393,7 +453,8 @@ async function loadLedger() {
     },
   })
   ledger.value = data
-  bill.value = null
+  // Keep open invoice preview (print/download); otherwise clear stale draft
+  if (!keepBill && !showBillPreview.value) bill.value = null
   page.value = 0
 }
 
@@ -423,8 +484,21 @@ function closeConfirm(result) {
   if (resolve) resolve(!!result)
 }
 
+async function refreshSelectedCustomer() {
+  if (!selected.value?.id) return
+  const { data } = await http.get(`/customers/${selected.value.id}`)
+  selected.value = data
+  customersStore.upsert(data)
+  customersStore.refreshIfStale({ force: true }).catch(() => {})
+}
+
 async function removeLedgerEntry(line) {
   if (!line?.visitId) return
+  closeRowMenus()
+  if (line.billed) {
+    error.value = `Already billed on ${line.billedInvoiceNo || 'an invoice'} · cannot delete`
+    return
+  }
   const when = line.visitAt
     ? new Date(line.visitAt).toLocaleString('en-IN')
     : 'this entry'
@@ -456,15 +530,90 @@ async function removeLedgerEntry(line) {
       restoreStock,
     })
     await loadLedger()
-    if (selected.value?.id) {
-      const { data } = await http.get(`/customers/${selected.value.id}`)
-      selected.value = data
-      customersStore.upsert(data)
-      customersStore.refreshIfStale({ force: true }).catch(() => {})
-    }
+    await refreshSelectedCustomer()
   } catch (e) {
     error.value = apiErrorMessage(e, 'Could not remove bill entry')
   }
+}
+
+function resetVisitForm() {
+  visitForm.lines = []
+  visitForm.amountPaid = 0
+  visitForm.paymentMode = 'CASH'
+  visitForm.remarks = ''
+  visitForm.visitAt = new Date().toISOString()
+  visitForm.helperId = helpers.value[0]?.id || null
+}
+
+async function openEditLedgerEntry(line) {
+  if (!line?.visitId) return
+  closeRowMenus()
+  if (line.billed) {
+    error.value = `Already billed on ${line.billedInvoiceNo || 'an invoice'} · cannot edit`
+    return
+  }
+  error.value = ''
+  await ensureProductsLoaded()
+  try {
+    const { data } = await http.get(`/visits/${line.visitId}`)
+    editingVisitId.value = data.id
+    visitForm.helperId = data.helperId || helpers.value[0]?.id || null
+    visitForm.amountPaid = Number(data.amountPaid) || 0
+    visitForm.paymentMode = data.paymentMode || 'CASH'
+    visitForm.remarks = data.remarks || ''
+    visitForm.visitAt = data.visitAt || new Date().toISOString()
+    let uid = 0
+    visitForm.lines = (data.lines || []).map((l) => ({
+      uid: ++uid,
+      productId: l.productId,
+      qtyDiya: Number(l.qtyDiya) || 0,
+      qtyMila: Number(l.qtyMila) || 0,
+    }))
+    editPriorDue.value =
+      Number(displayCustomer.value?.outstanding || 0) - Number(data.balance || 0)
+    showAdd.value = true
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not load bill entry')
+  }
+}
+
+async function openAuditHistory(line) {
+  if (!line?.visitId) return
+  closeRowMenus()
+  auditVisitId.value = line.visitId
+  auditVisitNo.value = line.visitNo || `#${line.visitId}`
+  auditRows.value = []
+  auditBusy.value = true
+  showAudit.value = true
+  error.value = ''
+  try {
+    const { data } = await http.get(`/visits/${line.visitId}/audits`)
+    auditRows.value = Array.isArray(data) ? data : []
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not load change history')
+    showAudit.value = false
+  } finally {
+    auditBusy.value = false
+  }
+}
+
+function closeAuditHistory() {
+  showAudit.value = false
+  auditVisitId.value = null
+  auditVisitNo.value = ''
+  auditRows.value = []
+}
+
+function formatAuditWhen(iso) {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleString('en-IN')
+}
+
+function auditActionLabel(action) {
+  if (action === 'CREATE') return 'Created'
+  if (action === 'UPDATE') return 'Updated'
+  if (action === 'VOID') return 'Removed'
+  return action || 'Change'
 }
 
 async function ensureProductsLoaded() {
@@ -482,12 +631,9 @@ async function openAdd() {
     error.value = 'Select a customer first'
     return
   }
-  visitForm.lines = []
-  visitForm.amountPaid = 0
-  visitForm.paymentMode = 'CASH'
-  visitForm.remarks = ''
-  visitForm.visitAt = new Date().toISOString()
-  visitForm.helperId = helpers.value[0]?.id || null
+  editingVisitId.value = null
+  editPriorDue.value = null
+  resetVisitForm()
   error.value = ''
   await ensureProductsLoaded()
   showAdd.value = true
@@ -495,43 +641,31 @@ async function openAdd() {
 
 function closeAdd() {
   showAdd.value = false
+  editingVisitId.value = null
+  editPriorDue.value = null
 }
 
-/** Aggregate product qty for Indian tax-invoice lines (payments stay in summary). */
+/** Tax-invoice product lines from server (unbilled P&S in selected months only). */
 const billSheetLines = computed(() => {
-  if (!bill.value?.ledger?.lines) return []
-  const byName = new Map()
-  for (const line of bill.value.ledger.lines) {
-    const map = line.givenByProduct || {}
-    for (const [name, qty] of Object.entries(map)) {
-      const q = Number(qty) || 0
-      if (!q) continue
-      const product = products.value.find(
-        (p) => p.name.toLowerCase() === String(name).toLowerCase(),
-      )
-      const rate = Number(product?.defaultRate ?? 0)
-      const prev = byName.get(name) || { description: name, qty: 0, rate, hsn: HSN_CODE }
-      prev.qty += q
-      prev.rate = rate
-      byName.set(name, prev)
-    }
+  const rows = bill.value?.productLines
+  if (Array.isArray(rows) && rows.length) {
+    return rows.map((row, i) => {
+      const amount = Number(row.amount) || 0
+      const taxable = amount / (1 + GST_RATE)
+      return {
+        nos: row.nos || i + 1,
+        hsn: row.hsn || HSN_CODE,
+        description: row.description,
+        qty: Number(row.qty) || 0,
+        rate: Number(row.rate) || 0,
+        amount,
+        taxable,
+        cgst: taxable * (GST_RATE / 2),
+        sgst: taxable * (GST_RATE / 2),
+      }
+    })
   }
-  return [...byName.values()].map((row, i) => {
-    const amount = row.rate * row.qty
-    // Rates treated as GST-inclusive MRP (common for packaged water retail)
-    const taxable = amount / (1 + GST_RATE)
-    return {
-      nos: i + 1,
-      hsn: row.hsn,
-      description: row.description,
-      qty: row.qty,
-      rate: row.rate,
-      amount,
-      taxable,
-      cgst: taxable * (GST_RATE / 2),
-      sgst: taxable * (GST_RATE / 2),
-    }
-  })
+  return []
 })
 
 const billPaidTotal = computed(() =>
@@ -574,35 +708,20 @@ const billDateLabel = computed(() =>
 )
 
 const billPeriodPrintLabel = computed(() => {
-  const ys = bill.value?.ledger?.years || selectedYears.value
-  const ms = bill.value?.ledger?.months || selectedMonths.value
-  if (!ys?.length || !ms?.length) return '—'
-  let latestY = ys[0]
-  let latestM = ms[0]
-  for (const y of ys) {
-    for (const m of ms) {
-      if (y > latestY || (y === latestY && m > latestM)) {
-        latestY = y
-        latestM = m
-      }
-    }
-  }
-  return `Cumulative till ${monthNames[latestM]} ${latestY}`
+  if (bill.value?.periodLabel) return bill.value.periodLabel
+  const ys = [...(bill.value?.ledger?.years || selectedYears.value)].sort((a, b) => a - b)
+  const ms = [...(bill.value?.ledger?.months || selectedMonths.value)].sort((a, b) => a - b)
+  if (!ys.length || !ms.length) return '—'
+  if (ms.length === 1 && ys.length === 1) return `${monthNames[ms[0]]} ${ys[0]}`
+  return `${monthsLabel.value} · ${yearsLabel.value}`
 })
 
-const billPreviewTitle = computed(() =>
-  billWithSeal.value ? 'Download bill' : 'Print bill',
-)
+const billPreviewTitle = computed(() => 'Generated bill')
 
-const billSealHint = computed(() =>
-  billWithSeal.value
-    ? 'Download · PDF with company seal · cumulative till selected period'
-    : 'Print · A4 tax invoice · cumulative till selected period',
-)
-
-const billActionLabel = computed(() =>
-  billWithSeal.value ? 'Download PDF' : 'Print now',
-)
+const billSealHint = computed(() => {
+  const period = billPeriodPrintLabel.value
+  return `${period} · unbilled P&S only · Print = no seal · Download = with seal`
+})
 
 function money(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -616,11 +735,10 @@ async function ensureBillPreview() {
   if (!selectedMonths.value.length || !selectedYears.value.length) return null
   billPreviewBusy.value = true
   try {
-    const { data } = await http.post('/billing/generate', {
+    const { data } = await http.post('/billing/preview', {
       customerId: selected.value.id,
       years: selectedYears.value,
       months: selectedMonths.value,
-      cumulative: true,
     })
     bill.value = data
     return data
@@ -629,39 +747,176 @@ async function ensureBillPreview() {
   }
 }
 
-async function openBillPreview(withSeal) {
+/** Persist invoice + mark included P&S billed; returns saved bill. */
+async function persistBill() {
+  if (!selected.value) return null
+  billPreviewBusy.value = true
+  try {
+    const { data } = await http.post('/billing/persist', {
+      customerId: selected.value.id,
+      years: selectedYears.value,
+      months: selectedMonths.value,
+      persist: true,
+    })
+    bill.value = data
+    // Refresh billed badges without wiping the open preview sheet
+    await loadLedger({ keepBill: true })
+    return data
+  } finally {
+    billPreviewBusy.value = false
+  }
+}
+
+async function openPreviousBills() {
+  if (!selected.value) return
+  error.value = ''
+  closePeriodMenus()
+  prevBillsBusy.value = true
+  showPrevBills.value = true
+  try {
+    const { data } = await http.get(`/billing/customers/${selected.value.id}/invoices`)
+    prevBills.value = Array.isArray(data) ? data : []
+  } catch (e) {
+    prevBills.value = []
+    error.value = apiErrorMessage(e, 'Could not load previous bills')
+    showPrevBills.value = false
+  } finally {
+    prevBillsBusy.value = false
+  }
+}
+
+function closePreviousBills() {
+  showPrevBills.value = false
+}
+
+function formatInvoiceWhen(iso) {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+async function openSavedInvoice(row) {
+  if (!row?.id) return
+  error.value = ''
+  billPreviewBusy.value = true
+  try {
+    const { data } = await http.get(`/billing/invoices/${row.id}`)
+    bill.value = data
+    billWithSeal.value = false
+    showPrevBills.value = false
+    showBillPreview.value = true
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not open invoice')
+  } finally {
+    billPreviewBusy.value = false
+  }
+}
+
+async function openGenerateBill() {
   if (!selected.value) return
   if (!selectedMonths.value.length || !selectedYears.value.length) {
     await askConfirm({
       title: 'Select a period',
-      message: 'Pick at least one month and year to print or download the bill.',
+      message: 'Pick at least one month and year to generate the bill.',
       confirmLabel: 'OK',
       cancelLabel: 'Close',
     })
     return
   }
   error.value = ''
-  billWithSeal.value = !!withSeal
+  billWithSeal.value = false
   closePeriodMenus()
-  await ensureBillPreview()
-  showBillPreview.value = true
+  try {
+    const data = await ensureBillPreview()
+    if (!data?.ledger?.lines?.length) {
+      const openPrev = await askConfirm({
+        title: 'Nothing new to bill',
+        message:
+          'All P&S entries in the selected months are already billed, or there are no entries.\n\nBrowse previously generated bills for this customer?',
+        confirmLabel: 'Previous bills',
+        cancelLabel: 'Close',
+      })
+      if (openPrev) await openPreviousBills()
+      return
+    }
+    showBillPreview.value = true
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not generate bill')
+  }
 }
 
 function closeBillPreview() {
   showBillPreview.value = false
+  billWithSeal.value = false
 }
 
-function runBillAction() {
-  if (billWithSeal.value) {
-    downloadBillPdf()
-    return
+async function ensurePersistedBill() {
+  if (!bill.value?.persisted) {
+    await persistBill()
   }
-  document.body.classList.add('printing-bill')
-  // Defer so print CSS applies before dialog opens
-  requestAnimationFrame(() => {
-    window.print()
-    setTimeout(() => document.body.classList.remove('printing-bill'), 500)
-  })
+}
+
+/** Print without company seal. Keep sheet in DOM until print dialog finishes. */
+async function printGeneratedBill() {
+  error.value = ''
+  try {
+    await ensurePersistedBill()
+    billWithSeal.value = false
+    showBillPreview.value = true
+    await nextTick()
+    await nextTick()
+    if (!document.getElementById('billSheet')) {
+      error.value = 'Bill sheet not ready to print'
+      return
+    }
+    document.body.classList.add('printing-bill')
+    const cleanup = () => {
+      window.removeEventListener('afterprint', cleanup)
+      document.body.classList.remove('printing-bill')
+      closeBillPreview()
+    }
+    window.addEventListener('afterprint', cleanup)
+    // Fallback if afterprint does not fire (some browsers / cancel paths)
+    setTimeout(() => {
+      if (document.body.classList.contains('printing-bill')) cleanup()
+    }, 60_000)
+    requestAnimationFrame(() => {
+      window.print()
+    })
+  } catch (e) {
+    document.body.classList.remove('printing-bill')
+    error.value = apiErrorMessage(e, 'Could not print bill')
+  }
+}
+
+/** Download PDF with authorized seal. */
+async function downloadGeneratedBill() {
+  error.value = ''
+  try {
+    await ensurePersistedBill()
+    billWithSeal.value = true
+    await nextTick()
+    await downloadBillPdf()
+    closeBillPreview()
+  } catch (e) {
+    error.value = apiErrorMessage(e, 'Could not download bill')
+  }
+}
+
+/** Readable unique PDF name: {card|CUST-id}_{invoiceNo}.pdf */
+function billPdfFilename() {
+  const ledger = bill.value?.ledger
+  const card = String(ledger?.cardNo || selected.value?.cardNo || '').trim()
+  const custKey = card
+    ? card.replace(/[^\w.-]+/g, '-')
+    : `CUST-${ledger?.customerId || selected.value?.id || 'X'}`
+  const inv = String(bill.value?.billNo || 'bill').replace(/[^\w.-]+/g, '-')
+  return `${custKey}_${inv}.pdf`
 }
 
 async function downloadBillPdf() {
@@ -682,11 +937,10 @@ async function downloadBillPdf() {
             }),
     ),
   )
-  const safeNo = String(bill.value.billNo || 'bill').replace(/[^\w.-]+/g, '-')
   await html2pdf()
     .set({
       margin: [8, 8, 8, 8],
-      filename: `Pacific-Aqua-${safeNo}.pdf`,
+      filename: billPdfFilename(),
       image: { type: 'jpeg', quality: 0.98 },
       html2canvas: {
         scale: 2,
@@ -724,32 +978,39 @@ async function addVisit() {
       error.value = paidErr
       return
     }
-    await http.post('/visits', {
-      customerId: selected.value.id,
+    const payload = {
       helperId: visitForm.helperId,
       visitAt: visitForm.visitAt || new Date().toISOString(),
       lines,
       amountPaid: Number(visitForm.amountPaid) || 0,
       paymentMode: visitForm.paymentMode,
       remarks: visitForm.remarks || (lines.length ? undefined : 'Payment against previous dues'),
-    })
+    }
+    if (editingVisitId.value) {
+      await http.put(`/visits/${editingVisitId.value}`, payload)
+    } else {
+      await http.post('/visits', {
+        customerId: selected.value.id,
+        ...payload,
+      })
+      // Ensure current month/year are selected so the new line is visible
+      const m = now.getMonth() + 1
+      const y = now.getFullYear()
+      if (!selectedMonths.value.includes(m)) {
+        selectedMonths.value = [...selectedMonths.value, m].sort((a, b) => a - b)
+      }
+      if (!selectedYears.value.includes(y)) {
+        selectedYears.value = [...selectedYears.value, y].sort((a, b) => a - b)
+      }
+    }
     closeAdd()
-    // Ensure current month/year are selected so the new line is visible
-    const m = now.getMonth() + 1
-    const y = now.getFullYear()
-    if (!selectedMonths.value.includes(m)) {
-      selectedMonths.value = [...selectedMonths.value, m].sort((a, b) => a - b)
-    }
-    if (!selectedYears.value.includes(y)) {
-      selectedYears.value = [...selectedYears.value, y].sort((a, b) => a - b)
-    }
     await loadLedger()
-    const { data } = await http.get(`/customers/${selected.value.id}`)
-    selected.value = data
-    customersStore.upsert(data)
-    customersStore.refreshIfStale({ force: true }).catch(() => {})
+    await refreshSelectedCustomer()
   } catch (e) {
-    error.value = apiErrorMessage(e, 'Failed to add bill line')
+    error.value = apiErrorMessage(
+      e,
+      editingVisitId.value ? 'Could not update bill entry' : 'Failed to add bill line',
+    )
   }
 }
 
@@ -760,10 +1021,16 @@ watch(
   },
 )
 
+function onRowMenuReposition() {
+  closeRowMenus()
+}
+
 onMounted(async () => {
   document.addEventListener('pointerdown', onDocPointerDown)
   window.addEventListener('resize', onPeriodMenuReposition)
   window.addEventListener('scroll', onPeriodMenuReposition, true)
+  window.addEventListener('resize', onRowMenuReposition)
+  window.addEventListener('scroll', onRowMenuReposition, true)
   const [p] = await Promise.all([
     http.get('/products', { params: { activeOnly: true } }),
     helpersStore.ensureLoaded({ force: true }),
@@ -781,6 +1048,8 @@ onUnmounted(() => {
   document.removeEventListener('pointerdown', onDocPointerDown)
   window.removeEventListener('resize', onPeriodMenuReposition)
   window.removeEventListener('scroll', onPeriodMenuReposition, true)
+  window.removeEventListener('resize', onRowMenuReposition)
+  window.removeEventListener('scroll', onRowMenuReposition, true)
 })
 </script>
 
@@ -788,24 +1057,6 @@ onUnmounted(() => {
   <div class="screen active sale-edit-dense bill-page" :class="{ 'has-table-pager': !!selected }">
     <div class="sale-edit-top">
       <h2>Billing</h2>
-      <div v-if="selected" class="bill-top-actions">
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="billPreviewBusy"
-          @click="openBillPreview(false)"
-        >
-          Print
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          :disabled="billPreviewBusy"
-          @click="openBillPreview(true)"
-        >
-          Download
-        </button>
-      </div>
     </div>
 
     <div class="sale-meta-row">
@@ -902,7 +1153,23 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <button type="button" class="btn btn-primary btn-sm" @click="openAdd">＋ Add New Bill</button>
+            <button type="button" class="btn btn-ghost btn-sm" @click="openAdd">＋ Add entry</button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="prevBillsBusy || billPreviewBusy"
+              @click="openPreviousBills"
+            >
+              Previous bills
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="billPreviewBusy"
+              @click="openGenerateBill"
+            >
+              {{ billPreviewBusy ? 'Generating…' : 'Generate bill' }}
+            </button>
           </div>
         </div>
 
@@ -927,8 +1194,23 @@ onUnmounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in pagedLedgerRows" :key="line.visitId">
-                <td>{{ new Date(line.visitAt).toLocaleString('en-IN') }}</td>
+              <tr
+                v-for="line in pagedLedgerRows"
+                :key="line.visitId"
+                :class="{ 'is-billed': line.billed }"
+              >
+                <td>
+                  <div class="bill-ledger-when">
+                    <span>{{ new Date(line.visitAt).toLocaleString('en-IN') }}</span>
+                    <span
+                      v-if="line.billed"
+                      class="bill-billed-pill"
+                      :title="`Billed on ${line.billedInvoiceNo || 'invoice'}`"
+                    >
+                      Billed{{ line.billedInvoiceNo ? ` · ${line.billedInvoiceNo}` : '' }}
+                    </span>
+                  </div>
+                </td>
                 <td v-for="col in productCols" :key="col.key">{{ qtyFor(line, col) || '—' }}</td>
                 <td>{{ inr(line.amount) }}</td>
                 <td :class="paidClass(line.paid)">{{ inr(line.paid) }}</td>
@@ -936,25 +1218,19 @@ onUnmounted(() => {
                   {{ Number(line.prevDue) ? inr(line.prevDue) : '—' }}
                 </td>
                 <td :class="balanceClass(line.balanceAfter)">{{ inr(line.balanceAfter) }}</td>
-                <td class="bill-ledger-actions-col">
-                  <button
-                    type="button"
-                    class="line-remove bill-ledger-remove"
-                    title="Remove entry"
-                    :aria-label="`Remove bill entry from ${new Date(line.visitAt).toLocaleString('en-IN')}`"
-                    @click="removeLedgerEntry(line)"
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
-                      />
-                    </svg>
-                  </button>
+                <td class="bill-ledger-actions-col order-menu-cell">
+                  <div class="order-menu" @click.stop>
+                    <button
+                      type="button"
+                      class="order-menu-btn"
+                      title="Entry actions"
+                      :aria-label="`Actions for ${new Date(line.visitAt).toLocaleString('en-IN')}`"
+                      :aria-expanded="openMenuVisitId === line.visitId ? 'true' : 'false'"
+                      @click="toggleRowMenu(line.visitId, $event)"
+                    >
+                      <span class="order-menu-dots" aria-hidden="true" />
+                    </button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="!pagedLedgerRows.length">
@@ -1008,8 +1284,21 @@ onUnmounted(() => {
             <span class="muted">{{ billSealHint }}</span>
             <div class="row-actions form-actions" style="margin-top:0.5rem;border-top:0;padding-top:0">
               <button type="button" class="btn btn-ghost btn-sm" @click="closeBillPreview">Close</button>
-              <button type="button" class="btn btn-primary btn-sm" @click="runBillAction">
-                {{ billActionLabel }}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                :disabled="billPreviewBusy"
+                @click="printGeneratedBill"
+              >
+                Print
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                :disabled="billPreviewBusy"
+                @click="downloadGeneratedBill"
+              >
+                Download PDF
               </button>
             </div>
           </div>
@@ -1056,7 +1345,10 @@ onUnmounted(() => {
                 </div>
                 <div class="bill-party-box">
                   <h3>Invoice Details</h3>
-                  <div class="bill-kv"><span>Invoice No.</span><strong>{{ bill.billNo }}</strong></div>
+                  <div class="bill-kv">
+                    <span>Invoice No.</span>
+                    <strong>{{ bill.persisted ? bill.billNo : 'Draft · assigned on download/print' }}</strong>
+                  </div>
                   <div class="bill-kv"><span>Date</span><strong>{{ billDateLabel }}</strong></div>
                   <div class="bill-kv"><span>Period</span><strong>{{ billPeriodPrintLabel }}</strong></div>
                   <div class="bill-kv"><span>Reverse Charge</span><strong>No</strong></div>
@@ -1223,9 +1515,9 @@ onUnmounted(() => {
 
     <VisitEntryModal
       :open="showAdd"
-      title="Add New Bill"
+      :title="visitModalTitle"
       title-id="addBillTitle"
-      submit-label="Add line to BILL"
+      :submit-label="visitModalSubmitLabel"
       compact-products
       :products="products"
       :customer="visitCustomer"
@@ -1238,6 +1530,123 @@ onUnmounted(() => {
       @close="closeAdd"
       @submit="addVisit"
     />
+
+    <Teleport to="body">
+      <div
+        v-if="openMenuLine"
+        class="order-menu-panel order-menu-panel-float"
+        role="menu"
+        :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }"
+        @click.stop
+      >
+        <button
+          v-if="!openMenuLine.billed"
+          type="button"
+          role="menuitem"
+          @click="openEditLedgerEntry(openMenuLine)"
+        >
+          <span class="omi omi-edit" aria-hidden="true" />
+          Edit
+        </button>
+        <button type="button" role="menuitem" @click="openAuditHistory(openMenuLine)">
+          <span class="omi omi-history" aria-hidden="true" />
+          History
+        </button>
+        <button
+          v-if="!openMenuLine.billed"
+          type="button"
+          role="menuitem"
+          class="is-danger"
+          @click="removeLedgerEntry(openMenuLine)"
+        >
+          <span class="omi omi-trash" aria-hidden="true" />
+          Delete
+        </button>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div v-if="showAudit" class="bill-modal visit-audit-modal">
+        <div class="bill-modal-backdrop" @click="closeAuditHistory" />
+        <div
+          class="bill-modal-panel visit-audit-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="visitAuditTitle"
+        >
+          <div class="bill-modal-toolbar">
+            <strong id="visitAuditTitle">Change history</strong>
+            <span class="muted">{{ auditVisitNo }}</span>
+            <div class="row-actions form-actions" style="margin-top:0.5rem;border-top:0;padding-top:0">
+              <button type="button" class="btn btn-ghost btn-sm" @click="closeAuditHistory">
+                Close
+              </button>
+            </div>
+          </div>
+          <div class="visit-audit-body">
+            <p v-if="auditBusy" class="muted">Loading…</p>
+            <p v-else-if="!auditRows.length" class="muted">No changes recorded yet.</p>
+            <ul v-else class="visit-audit-list">
+              <li v-for="row in auditRows" :key="row.id" class="visit-audit-item">
+                <div class="visit-audit-item-head">
+                  <strong>{{ auditActionLabel(row.action) }}</strong>
+                  <span class="muted">{{ formatAuditWhen(row.createdAt) }}</span>
+                </div>
+                <p class="visit-audit-summary">
+                  {{ row.summary || '—' }}
+                  <span v-if="row.actorName" class="muted"> · {{ row.actorName }}</span>
+                </p>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div v-if="showPrevBills" class="bill-modal prev-bills-modal">
+        <div class="bill-modal-backdrop" @click="closePreviousBills" />
+        <div
+          class="bill-modal-panel prev-bills-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prevBillsTitle"
+        >
+          <div class="bill-modal-toolbar">
+            <strong id="prevBillsTitle">Previous bills</strong>
+            <span class="muted">{{ displayCustomer?.name || 'Customer' }}</span>
+            <div class="row-actions form-actions" style="margin-top:0.5rem;border-top:0;padding-top:0">
+              <button type="button" class="btn btn-ghost btn-sm" @click="closePreviousBills">
+                Close
+              </button>
+            </div>
+          </div>
+          <div class="prev-bills-body">
+            <p v-if="prevBillsBusy" class="muted">Loading…</p>
+            <p v-else-if="!prevBills.length" class="muted">No generated bills for this customer yet.</p>
+            <ul v-else class="prev-bills-list">
+              <li v-for="row in prevBills" :key="row.id">
+                <button
+                  type="button"
+                  class="prev-bills-item"
+                  :disabled="billPreviewBusy"
+                  @click="openSavedInvoice(row)"
+                >
+                  <span class="prev-bills-item-main">
+                    <strong>{{ row.invoiceNo }}</strong>
+                    <span class="muted">{{ row.periodLabel || '—' }}</span>
+                  </span>
+                  <span class="prev-bills-item-meta">
+                    <span>{{ formatInvoiceWhen(row.invoiceAt) }}</span>
+                    <strong>₹{{ money(row.amountTotal) }}</strong>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <AppConfirmDialog
       :open="confirmState.open"

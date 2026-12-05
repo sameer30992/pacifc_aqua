@@ -19,7 +19,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class AvatarStorageService {
   private static final Set<String> ALLOWED = Set.of("jpg", "jpeg", "png", "webp", "gif");
-  private static final long MAX_BYTES = 2L * 1024 * 1024; // 2MB
   private static final Pattern SAFE_EXISTING = Pattern.compile(
       "^/(uploads/(avatars|products)/[a-f0-9]{16,64}\\.(jpg|jpeg|png|webp|gif)|assets/[a-zA-Z0-9._/-]{1,200})$");
 
@@ -80,7 +79,9 @@ public class AvatarStorageService {
       throw ApiException.badRequest("Invalid image encoding");
     }
     if (bytes.length == 0) throw ApiException.badRequest("Empty image");
-    if (bytes.length > MAX_BYTES) throw ApiException.badRequest("Image too large (max 2MB)");
+    if (bytes.length > MediaLimits.MAX_BYTES) {
+      throw ApiException.badRequest(MediaLimits.SIZE_MESSAGE);
+    }
     String detected = detectImageExt(bytes);
     if (detected == null) throw ApiException.badRequest("File is not a valid image");
     // Prefer sniffed type over client-declared MIME
