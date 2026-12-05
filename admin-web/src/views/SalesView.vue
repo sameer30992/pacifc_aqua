@@ -24,7 +24,38 @@ const totalPages = ref(0)
 const loading = ref(true)
 const error = ref('')
 const products = ref([])
+const summary = ref({
+  purchasedQty: 0,
+  amountPaid: 0,
+  soldQty: 0,
+  income: 0,
+  cogs: 0,
+  margin: 0,
+})
+const purchases = ref([])
 let searchTimer = null
+
+function usesBox(unit) {
+  const u = String(unit || '').trim().toLowerCase()
+  return u === 'bottle' || u === 'pouch'
+}
+
+function qtyLabel(p) {
+  const n = Number(p.qty) || 0
+  if (usesBox(p.productUnit) || (p.caseQty && p.caseQty > 1)) {
+    return `${n} boxes`
+  }
+  return String(n)
+}
+
+function formatPurchaseWhen(iso) {
+  const d = new Date(iso)
+  return d.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
 
 function customerPerson(v) {
   const c = customersStore.byId(v.customerId)
@@ -177,23 +208,47 @@ function clearCustomerSearch() {
   load()
 }
 
+async function loadSummary(range) {
+  const params = {
+    from: range.from,
+    to: range.to,
+    productId: filters.productId || undefined,
+  }
+  const [sumRes, buyRes] = await Promise.all([
+    http.get('/products/ps-summary', { params }),
+    http.get('/products/purchases', { params }),
+  ])
+  summary.value = {
+    purchasedQty: Number(sumRes.data?.purchasedQty) || 0,
+    amountPaid: Number(sumRes.data?.amountPaid) || 0,
+    soldQty: Number(sumRes.data?.soldQty) || 0,
+    income: Number(sumRes.data?.income) || 0,
+    cogs: Number(sumRes.data?.cogs) || 0,
+    margin: Number(sumRes.data?.margin) || 0,
+  }
+  purchases.value = buyRes.data || []
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     const range = dayRangeParams(filters.from, filters.to)
-    const { data } = await http.get('/visits', {
-      params: {
-        from: range.from,
-        to: range.to,
-        q: filters.q || undefined,
-        status: filters.status || undefined,
-        helperId: filters.helperId || undefined,
-        productId: filters.productId || undefined,
-        page: filters.page,
-        size: pageSize.value,
-      },
-    })
+    const [{ data }] = await Promise.all([
+      http.get('/visits', {
+        params: {
+          from: range.from,
+          to: range.to,
+          q: filters.q || undefined,
+          status: filters.status || undefined,
+          helperId: filters.helperId || undefined,
+          productId: filters.productId || undefined,
+          page: filters.page,
+          size: pageSize.value,
+        },
+      }),
+      loadSummary(range),
+    ])
     rows.value = data.content || []
     total.value = data.totalElements || 0
     totalPages.value = data.totalPages || 0
@@ -202,6 +257,7 @@ async function load() {
     rows.value = []
     total.value = 0
     totalPages.value = 0
+    purchases.value = []
   } finally {
     loading.value = false
   }
@@ -244,7 +300,7 @@ onMounted(async () => {
     <div class="ledger-head">
       <div>
         <h2>P&amp;S · Purchase &amp; sales</h2>
-        <p class="muted">Replaces Excel P&amp;S · Given / Empty back · collections</p>
+        <p class="muted">Stock buys + visits · margin = income − FIFO cost of units sold</p>
       </div>
       <div class="row-actions">
         <button type="button" class="btn btn-primary" @click="router.push({ name: 'billing' })">
@@ -299,6 +355,86 @@ onMounted(async () => {
     </div>
 
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
+
+    <div class="ps-margin-strip" aria-label="Purchase and margin summary">
+      <div class="ps-margin-kpi">
+        <span>Bought</span>
+        <strong>{{ summary.purchasedQty }}</strong>
+        <small>boxes / units</small>
+      </div>
+      <div class="ps-margin-kpi">
+        <span>Paid</span>
+        <strong>{{ inr(summary.amountPaid) }}</strong>
+        <small>stock added</small>
+      </div>
+      <div class="ps-margin-kpi">
+        <span>Sold</span>
+        <strong>{{ summary.soldQty }}</strong>
+        <small>given to customers</small>
+      </div>
+      <div class="ps-margin-kpi">
+        <span>Income</span>
+        <strong>{{ inr(summary.income) }}</strong>
+        <small>visit totals</small>
+      </div>
+      <div class="ps-margin-kpi">
+        <span>COGS</span>
+        <strong>{{ inr(summary.cogs) }}</strong>
+        <small>oldest stock first</small>
+      </div>
+      <div class="ps-margin-kpi is-margin">
+        <span>Margin</span>
+        <strong>{{ inr(summary.margin) }}</strong>
+        <small>income − COGS</small>
+      </div>
+    </div>
+    <p class="ps-margin-hint muted">
+      Margin uses cost of units sold (FIFO), not the full amount paid for stock in this period.
+    </p>
+
+    <div class="ps-purchase-block">
+      <div class="ps-purchase-head">
+        <h3>Stock purchases</h3>
+        <p class="muted">New stock you added · visible even before sales</p>
+      </div>
+      <div class="ledger-table-wrap ps-purchase-table">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Product</th>
+              <th>Qty</th>
+              <th>Buy / unit</th>
+              <th>Amount paid</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="p in purchases" :key="p.id">
+              <td>
+                <span class="cell-stack">
+                  <strong>{{ formatPurchaseWhen(p.purchasedAt) }}</strong>
+                  <small>Stock in</small>
+                </span>
+              </td>
+              <td>{{ p.productName }}</td>
+              <td>{{ qtyLabel(p) }}</td>
+              <td>{{ inr(p.unitCost) }}</td>
+              <td>{{ inr(p.amountPaid) }}</td>
+            </tr>
+            <tr v-if="!purchases.length">
+              <td colspan="5" class="muted" style="text-align:center;padding:1rem">
+                No stock added in this period
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="ps-sales-head">
+      <h3>Sales visits</h3>
+      <p class="muted">Customer deliveries · Given / Empty back · collections</p>
+    </div>
 
     <div class="ledger-table-wrap">
       <table>

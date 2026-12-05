@@ -12,12 +12,14 @@ import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.VisitStatus;
 import com.pacificaqua.domain.enums.PlantTripStatus;
+import com.pacificaqua.product.FifoInventoryService;
 import com.pacificaqua.product.ProductRules;
 import com.pacificaqua.repo.*;
 import com.pacificaqua.visit.VisitDtos.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -45,6 +47,7 @@ public class VisitService {
   private final UserRepository users;
   private final PlantTripRepository plantTrips;
   private final VisitAuditRepository visitAudits;
+  private final FifoInventoryService fifo;
   private final ObjectMapper objectMapper;
 
   @PersistenceContext
@@ -58,6 +61,7 @@ public class VisitService {
       UserRepository users,
       PlantTripRepository plantTrips,
       VisitAuditRepository visitAudits,
+      FifoInventoryService fifo,
       ObjectMapper objectMapper) {
     this.visits = visits;
     this.payments = payments;
@@ -66,6 +70,7 @@ public class VisitService {
     this.users = users;
     this.plantTrips = plantTrips;
     this.visitAudits = visitAudits;
+    this.fifo = fifo;
     this.objectMapper = objectMapper;
   }
 
@@ -191,9 +196,17 @@ public class VisitService {
       openTrip = rebuildVanFromVisits(openTrip);
     }
 
+    List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
+    boolean anyGiven =
+        lineReqs.stream().anyMatch(l -> l.qtyDiya() != null && l.qtyDiya() > 0);
+    // Field helpers sell from van only — must have plant load first.
+    if (me.getRole() == UserRole.HELPER && anyGiven && openTrip == null) {
+      throw ApiException.badRequest("Load stock from plant before selling");
+    }
+    boolean fromVan = openTrip != null;
+
     BigDecimal total = BigDecimal.ZERO;
     Map<Long, Integer> reservedOnBill = new HashMap<>();
-    List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
     for (LineRequest lineReq : lineReqs) {
       int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
       int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
@@ -214,9 +227,14 @@ public class VisitService {
         throw ApiException.badRequest(
             "Each line needs Given or Empty qty · " + product.getName());
       }
-      if (qtyDiya > 0 && openTrip != null) {
+      if (qtyDiya > 0) {
         int reserved = reservedOnBill.getOrDefault(product.getId(), 0);
-        assertVanHasStock(openTrip, product, qtyDiya + reserved);
+        int need = qtyDiya + reserved;
+        if (fromVan) {
+          assertVanHasStock(openTrip, product, need);
+        } else {
+          assertFactoryHasStock(product, need);
+        }
         reservedOnBill.put(product.getId(), reserved + qtyDiya);
       }
       VisitLine line = new VisitLine();
@@ -227,9 +245,12 @@ public class VisitService {
       line.setQtyMila(qtyMila);
       BigDecimal lineAmount = product.getDefaultRate().multiply(BigDecimal.valueOf(qtyDiya));
       line.setLineAmount(lineAmount);
+      BigDecimal cogs = qtyDiya > 0 ? fifo.consume(product.getId(), qtyDiya) : BigDecimal.ZERO;
+      line.setCogsSnap(cogs);
       total = total.add(lineAmount);
       visit.addLine(line);
-      if (qtyDiya > 0) {
+      // Van sales already left factory at plant-out — don't deduct factory again.
+      if (qtyDiya > 0 && !fromVan) {
         product.setStock(Math.max(0, product.getStock() - qtyDiya));
       }
     }
@@ -309,6 +330,7 @@ public class VisitService {
 
     Map<String, Object> before = snapshot(visit);
     Map<Long, Integer> oldDiyaByProduct = diyaByProduct(visit.getLines());
+    Map<Long, BigDecimal> oldCogsByProduct = cogsByProduct(visit.getLines());
 
     var me = SecurityUtils.requireUser();
     Long helperId = req.helperId() != null ? req.helperId() : visit.getHelperId();
@@ -329,6 +351,7 @@ public class VisitService {
 
     BigDecimal total = BigDecimal.ZERO;
     List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();
+    Map<Long, Integer> newDiyaAccum = new HashMap<>();
     for (LineRequest lineReq : lineReqs) {
       int qtyDiya = lineReq.qtyDiya() == null ? 0 : lineReq.qtyDiya();
       int qtyMila = lineReq.qtyMila() == null ? 0 : lineReq.qtyMila();
@@ -358,6 +381,86 @@ public class VisitService {
       line.setLineAmount(lineAmount);
       total = total.add(lineAmount);
       visit.addLine(line);
+      if (qtyDiya > 0) {
+        newDiyaAccum.merge(product.getId(), qtyDiya, Integer::sum);
+      }
+    }
+
+    // Factory stock + FIFO COGS vs previous Given qty
+    Set<Long> productIds = new HashSet<>();
+    productIds.addAll(oldDiyaByProduct.keySet());
+    productIds.addAll(newDiyaAccum.keySet());
+    Map<Long, BigDecimal> newCogsByProduct = new HashMap<>();
+    for (Long productId : productIds) {
+      int oldQty = oldDiyaByProduct.getOrDefault(productId, 0);
+      int newQty = newDiyaAccum.getOrDefault(productId, 0);
+      BigDecimal oldCogs = oldCogsByProduct.getOrDefault(productId, BigDecimal.ZERO);
+      int delta = newQty - oldQty;
+      BigDecimal newCogs = oldCogs;
+      boolean fromVan = visit.getPlantTripId() != null;
+      if (delta > 0) {
+        Product product =
+            products.findById(productId)
+                .orElseThrow(() -> ApiException.notFound("Product not found: " + productId));
+        PlantTrip openTrip =
+            helperId == null
+                ? null
+                : plantTrips
+                    .findFirstByHelperIdAndStatusOrderByStartedAtDesc(
+                        helperId, PlantTripStatus.LOADED)
+                    .orElse(null);
+        if (fromVan || openTrip != null) {
+          PlantTrip trip = openTrip;
+          if (trip == null && visit.getPlantTripId() != null) {
+            trip = plantTrips.findById(visit.getPlantTripId()).orElse(null);
+          }
+          if (trip == null || trip.getStatus() != PlantTripStatus.LOADED) {
+            throw ApiException.badRequest(
+                "Cannot increase Given after the van trip is closed");
+          }
+          trip = rebuildVanFromVisits(trip);
+          assertVanHasStock(trip, product, delta);
+          fromVan = true;
+        } else if (me.getRole() == UserRole.HELPER) {
+          throw ApiException.badRequest("Load stock from plant before selling");
+        } else {
+          assertFactoryHasStock(product, delta);
+        }
+        newCogs = oldCogs.add(fifo.consume(productId, delta));
+      } else if (delta < 0 && oldQty > 0) {
+        int returned = -delta;
+        BigDecimal unit =
+            oldCogs.divide(BigDecimal.valueOf(oldQty), 4, RoundingMode.HALF_UP);
+        fifo.recordRestock(productId, returned, unit, "Visit edit restock");
+        newCogs =
+            oldCogs
+                .multiply(BigDecimal.valueOf(newQty))
+                .divide(BigDecimal.valueOf(oldQty), 2, RoundingMode.HALF_UP);
+      }
+      newCogsByProduct.put(productId, newCogs.setScale(2, RoundingMode.HALF_UP));
+      // Only admin/factory bills adjust factory stock; van bills already moved stock at plant-out.
+      if (delta != 0 && !fromVan) {
+        products.findById(productId).ifPresent(product ->
+            product.setStock(Math.max(0, product.getStock() - delta)));
+      }
+    }
+    for (VisitLine line : visit.getLines()) {
+      int q = line.getQtyDiya() == null ? 0 : line.getQtyDiya();
+      if (q <= 0) {
+        line.setCogsSnap(BigDecimal.ZERO);
+        continue;
+      }
+      int productTotal = newDiyaAccum.getOrDefault(line.getProductId(), q);
+      BigDecimal productCogs =
+          newCogsByProduct.getOrDefault(line.getProductId(), BigDecimal.ZERO);
+      if (productTotal <= 0) {
+        line.setCogsSnap(BigDecimal.ZERO);
+      } else {
+        line.setCogsSnap(
+            productCogs
+                .multiply(BigDecimal.valueOf(q))
+                .divide(BigDecimal.valueOf(productTotal), 2, RoundingMode.HALF_UP));
+      }
     }
 
     BigDecimal paid = req.amountPaid() == null ? BigDecimal.ZERO : req.amountPaid();
@@ -377,18 +480,6 @@ public class VisitService {
     visit.setAmountPaid(paid);
     visit.setBalance(balance);
     visit.setPaymentStatus(statusFor(total, paid));
-
-    // Factory stock: apply net delta vs previous Given qty
-    Map<Long, Integer> newDiyaByProduct = diyaByProduct(visit.getLines());
-    Set<Long> productIds = new HashSet<>();
-    productIds.addAll(oldDiyaByProduct.keySet());
-    productIds.addAll(newDiyaByProduct.keySet());
-    for (Long productId : productIds) {
-      int delta = newDiyaByProduct.getOrDefault(productId, 0) - oldDiyaByProduct.getOrDefault(productId, 0);
-      if (delta == 0) continue;
-      products.findById(productId).ifPresent(product ->
-          product.setStock(Math.max(0, product.getStock() - delta)));
-    }
 
     syncVisitPayments(visit, paid, req.paymentMode(), me.getId());
 
@@ -468,8 +559,9 @@ public class VisitService {
           });
     }
 
-    // Factory stock: only when admin opts in (old trips / physical goods may already be gone)
-    if (Boolean.TRUE.equals(req.restoreStock())) {
+    // Factory stock restore only for admin bills that deducted factory (no van trip).
+    // Van visits already unwind van qty above; plant return puts unsold back to factory.
+    if (Boolean.TRUE.equals(req.restoreStock()) && visit.getPlantTripId() == null) {
       restoreFactoryStock(visit.getLines());
     }
 
@@ -486,9 +578,24 @@ public class VisitService {
     for (VisitLine vl : visitLines) {
       int diya = vl.getQtyDiya() == null ? 0 : vl.getQtyDiya();
       if (diya <= 0 || vl.getProductId() == null) continue;
+      BigDecimal cogs = vl.getCogsSnap() == null ? BigDecimal.ZERO : vl.getCogsSnap();
+      BigDecimal unit =
+          cogs.divide(BigDecimal.valueOf(diya), 4, RoundingMode.HALF_UP);
+      fifo.recordRestock(vl.getProductId(), diya, unit, "Void restore");
       products.findById(vl.getProductId()).ifPresent(product ->
           product.setStock(product.getStock() + diya));
     }
+  }
+
+  private static Map<Long, BigDecimal> cogsByProduct(List<VisitLine> lines) {
+    Map<Long, BigDecimal> map = new HashMap<>();
+    if (lines == null) return map;
+    for (VisitLine line : lines) {
+      if (line.getProductId() == null) continue;
+      BigDecimal cogs = line.getCogsSnap() == null ? BigDecimal.ZERO : line.getCogsSnap();
+      map.merge(line.getProductId(), cogs, BigDecimal::add);
+    }
+    return map;
   }
 
   /**
@@ -528,7 +635,19 @@ public class VisitService {
     int left = Math.max(0, tripLine.getQtyLifted() - tripLine.getQtyDelivered());
     if (qtyNeeded > left) {
       throw ApiException.badRequest(
-          "Only " + left + " " + product.getName() + " left in van");
+          left <= 0
+              ? product.getName() + " is not available in the van"
+              : "Only " + left + " " + product.getName() + " left in van");
+    }
+  }
+
+  private void assertFactoryHasStock(Product product, int qtyNeeded) {
+    int left = product.getStock() == null ? 0 : Math.max(0, product.getStock());
+    if (qtyNeeded > left) {
+      throw ApiException.badRequest(
+          left <= 0
+              ? product.getName() + " is out of stock"
+              : "Only " + left + " " + product.getName() + " in stock");
     }
   }
 
