@@ -12,7 +12,7 @@
 	}
 
 	# API + WebSocket → Spring (same origin; never expose :8080 publicly)
-	@api path /auth* /dashboard* /visits* /billing* /orders* /customers* /products* /employees* /plant-trips* /uploads* /ws*
+	@api path /auth* /dashboard* /visits* /billing* /orders* /customers* /products* /employees* /plant-trips* /rollings* /uploads* /ws*
 	handle @api {
 		reverse_proxy api:8080
 	}
