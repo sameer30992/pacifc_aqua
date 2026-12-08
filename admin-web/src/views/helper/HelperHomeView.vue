@@ -9,7 +9,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import ProductQtyPills from '@/components/ProductQtyPills.vue'
-import { productIcon } from '@/utils/productIcon'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const trip = useTripStore()
@@ -23,6 +24,12 @@ const recent = ref([])
 const tripCount = ref(0)
 const tripStartedAt = ref(null)
 const showStockSheet = ref(false)
+const showQueueSheet = ref(false)
+const homeLoading = ref(true)
+const queueLoading = ref(false)
+const queueStops = ref([])
+/** customerId → today’s open order (for deliveryAddress / mapLink) */
+const orderByCustomer = ref({})
 const productById = reactive({})
 
 const todayLabel = computed(() =>
@@ -110,6 +117,8 @@ function visitMoneyHint(v) {
 }
 
 async function loadHome() {
+  homeLoading.value = true
+  try {
   await trip.refreshFromServer()
   await inbox.refresh()
   try {
@@ -160,6 +169,9 @@ async function loadHome() {
   } catch {
     /* ignore */
   }
+  } finally {
+    homeLoading.value = false
+  }
 }
 
 function tripAction() {
@@ -175,6 +187,94 @@ function primaryAction() {
   else router.push({ name: 'helper-plant-out' })
 }
 
+function stopProducts(stop) {
+  const lines = stop?.mergedForDate?.length ? stop.mergedForDate : stop?.standingDaily || []
+  return (lines || []).filter((l) => Number(l.qty) > 0)
+}
+
+function stopCustomer(stop) {
+  const c = customersStore.byId(stop.customerId)
+  return {
+    name: c?.name || stop.customerName || 'Customer',
+    photo: c?.avatarPath || stop.customerAvatarPath || '',
+    phone: c?.phone || stop.customerPhone || '',
+    address: c?.cityArea || stop.customerArea || '',
+    cardNo: c?.cardNo || stop.customerCardNo || '',
+    balance: c?.outstanding,
+  }
+}
+
+function stopOrder(stop) {
+  return orderByCustomer.value[Number(stop.customerId)] || null
+}
+
+/** Order delivery address from admin, else customer default area. */
+function stopAddress(stop) {
+  const order = stopOrder(stop)
+  const fromOrder = String(order?.deliveryAddress || '').trim()
+  if (fromOrder) return fromOrder
+  return stopCustomer(stop).address || stop.customerArea || ''
+}
+
+function stopMapHref(stop) {
+  const order = stopOrder(stop)
+  const link = String(order?.mapLink || '').trim()
+  if (link) return link
+  const addr = stopAddress(stop)
+  if (!addr) return ''
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`
+}
+
+function formatPhone(phone) {
+  const raw = String(phone || '').replace(/\D/g, '')
+  if (raw.length === 10) return `${raw.slice(0, 5)} ${raw.slice(5)}`
+  return String(phone || '').trim()
+}
+
+function telHref(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  return digits ? `tel:${digits}` : ''
+}
+
+function productThumb(line) {
+  return productIcon(productById[line.productId] || line)
+}
+
+const queuePending = computed(() => queueStops.value.filter((s) => !s.visitedToday))
+const queueDone = computed(() => queueStops.value.filter((s) => s.visitedToday))
+
+async function openQueueSheet() {
+  if (trip.state !== 'loaded' || !trip.rollingId) return
+  showQueueSheet.value = true
+  queueLoading.value = true
+  customersStore.ensureLoaded().catch(() => {})
+  try {
+    const [rollingRes, ordersRes] = await Promise.all([
+      http.get(`/rollings/${trip.rollingId}`),
+      http.get('/orders/mine').catch(() => ({ data: [] })),
+    ])
+    queueStops.value = Array.isArray(rollingRes.data?.stops) ? rollingRes.data.stops : []
+    const byCustomer = {}
+    for (const o of ordersRes.data || []) {
+      const id = Number(o.customerId)
+      if (!id) continue
+      const prev = byCustomer[id]
+      const score = (x) => (x?.mapLink ? 2 : 0) + (x?.deliveryAddress ? 1 : 0)
+      if (!prev || score(o) >= score(prev)) byCustomer[id] = o
+    }
+    orderByCustomer.value = byCustomer
+  } catch {
+    queueStops.value = []
+    orderByCustomer.value = {}
+  } finally {
+    queueLoading.value = false
+  }
+}
+
+function closeQueueSheet() {
+  showQueueSheet.value = false
+}
+
 onMounted(async () => {
   customersStore.ensureLoaded().catch(() => {})
   await loadHome()
@@ -184,30 +284,67 @@ onMounted(async () => {
 <template>
   <div class="screen active helper-home">
     <p class="home-day">{{ todayLabel }}</p>
+
+    <template v-if="homeLoading">
+      <FieldSkeleton variant="trip" />
+      <FieldSkeleton variant="stats" />
+      <div class="sticky-cta" style="margin-top: 0.55rem">
+        <span class="fa-skel-bar fa-skel-w-100 fa-skel-h-lg" style="height: 2.75rem; border-radius: 0.85rem" aria-hidden="true" />
+      </div>
+      <div class="list-card" style="margin-top: 0.75rem">
+        <div class="list-card-head"><span>{{ t('recentVisits') }}</span></div>
+        <FieldSkeleton variant="visit-row" :count="4" />
+      </div>
+    </template>
+
+    <template v-else>
     <article class="trip-card">
       <div class="trip-top">
         <div class="trip-title">
           <small>{{ trip.rollingName || t('todayTrip') }}</small>
           <strong id="tripStatusLabel">{{ statusLabel }}</strong>
+          <div class="trip-meta">
+            <div>
+              <span>{{ t('tripMetaTrips') }}</span>
+              <strong>{{ tripCount }}</strong>
+            </div>
+            <div>
+              <span>{{ t('tripMetaStarted') }}</span>
+              <strong>{{ tripTimeLabel }}</strong>
+            </div>
+          </div>
         </div>
         <button type="button" class="btn-mini" @click="tripAction">{{ tripBtnLabel }}</button>
       </div>
       <p v-if="trip.lockHeldByOther" class="muted" style="margin: 0.35rem 0 0; font-size: 0.78rem">
         {{ trip.lockUserName || 'Partner' }} is editing van load
       </p>
-      <p
+      <button
         v-if="trip.nextStop && trip.state === 'loaded'"
-        class="muted"
-        style="margin: 0.35rem 0 0; font-size: 0.78rem"
+        type="button"
+        class="trip-next"
+        @click="openQueueSheet"
       >
-        <template v-if="trip.nextStop.customerId">
-          Next · {{ trip.nextStop.customerName }}
-          · {{ trip.nextStop.remainingStops }}/{{ trip.nextStop.totalStops }} left
-        </template>
-        <template v-else>
-          Queue done · {{ trip.nextStop.totalStops || 0 }} stops
-        </template>
-      </p>
+        <span class="trip-next-text">
+          <template v-if="trip.nextStop.customerId">
+            <PersonAvatar
+              type="customer"
+              :name="trip.nextStop.customerName"
+              :photo="customersStore.byId(trip.nextStop.customerId)?.avatarPath || trip.nextStop.customerAvatarPath"
+              size="xs"
+              disabled
+            />
+            <span>
+              Next · {{ trip.nextStop.customerName }}
+              · {{ trip.nextStop.remainingStops }}/{{ trip.nextStop.totalStops }} left
+            </span>
+          </template>
+          <template v-else>
+            Queue done · {{ trip.nextStop.totalStops || 0 }} stops
+          </template>
+        </span>
+        <span class="trip-next-chevron" aria-hidden="true">›</span>
+      </button>
       <div class="trip-steps" aria-label="Trip steps">
         <button
           type="button"
@@ -284,10 +421,6 @@ onMounted(async () => {
           <small>{{ t('stepReturn') }}</small>
         </button>
       </div>
-      <div class="trip-meta">
-        <div><span>{{ t('tripMetaTrips') }}</span><strong>{{ tripCount }}</strong></div>
-        <div><span>{{ t('tripMetaStarted') }}</span><strong>{{ tripTimeLabel }}</strong></div>
-      </div>
       <div class="van-stock">
         <div>
           <span>{{ t('vanEmpty') }}</span>
@@ -309,15 +442,32 @@ onMounted(async () => {
       <button type="button" class="full-btn" style="margin-top: 0" @click="primaryAction">{{ primaryLabel }}</button>
     </div>
 
-    <div v-if="inbox.latestUnread" class="home-order-toast">
-      <div class="home-order-toast-ico" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 3a5.2 5.2 0 0 0-5.2 5.2v2.1c0 .7-.2 1.4-.6 2L5 14.4h14l-1.2-2.1c-.4-.6-.6-1.3-.6-2V8.2A5.2 5.2 0 0 0 12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.6 17.2a2.4 2.4 0 0 0 4.8 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-      </div>
+    <div v-if="inbox.latestUnread" class="home-order-toast" @click="router.push({ name: 'helper-orders' })">
+      <PersonAvatar
+        type="customer"
+        :name="inbox.latestUnread.customerName || 'Customer'"
+        :photo="customersStore.byId(inbox.latestUnread.customerId)?.avatarPath || inbox.latestUnread.customerAvatarPath"
+        size="md"
+        disabled
+      />
       <div class="home-order-toast-body">
         <strong>{{ t('newOrderToast') }}</strong>
-        <small>{{ inbox.latestUnread.customerName || 'Customer' }} · {{ inbox.latestUnread.priority || 'NORMAL' }}</small>
+        <small class="home-order-toast-name">{{ inbox.latestUnread.customerName || 'Customer' }}</small>
+        <small
+          v-if="inbox.latestUnread.deliveryAddress"
+          class="home-order-toast-addr"
+        >{{ inbox.latestUnread.deliveryAddress }}</small>
+        <small
+          v-if="(inbox.latestUnread.lines || []).length"
+          class="home-order-toast-prods"
+        >{{
+          (inbox.latestUnread.lines || [])
+            .map((l) => `${l.qty || 1}× ${l.productName || ''}`.trim())
+            .filter(Boolean)
+            .join(' · ')
+        }}</small>
       </div>
-      <button type="button" class="btn-mini" @click="router.push({ name: 'helper-orders' })">{{ t('viewOrder') }}</button>
+      <button type="button" class="btn-mini" @click.stop="router.push({ name: 'helper-orders' })">{{ t('viewOrder') }}</button>
     </div>
 
     <div class="list-card">
@@ -357,6 +507,7 @@ onMounted(async () => {
         {{ t('recentVisitsEmpty') }}
       </p>
     </div>
+    </template>
 
     <div v-if="showStockSheet" class="field-picker-sheet" @click.self="showStockSheet = false">
       <div class="field-picker-panel stock-left-panel" role="dialog" aria-modal="true" :aria-label="t('stockLeftDetail')">
@@ -367,15 +518,152 @@ onMounted(async () => {
         </div>
         <div class="stock-left-list">
           <div v-for="item in trip.vanLeftItems" :key="item.key" class="stock-left-row">
-            <img class="mobile-prod-icon" :src="stockIcon(item)" alt="" />
+            <img class="mobile-prod-icon" :src="stockIcon(item)" alt="" @error="onProductIconError" />
             <span>{{ item.productName || item.label }}</span>
             <strong>{{ item.qty }}</strong>
           </div>
           <p v-if="!trip.vanLeftItems.length" class="muted stock-left-empty">{{ t('noStockLeft') }}</p>
         </div>
         <div class="prod-picker-actions">
-          <span />
-          <button type="button" class="btn btn-primary btn-sm" @click="showStockSheet = false">{{ t('done') }}</button>
+          <button type="button" class="btn btn-primary sheet-done-btn" @click="showStockSheet = false">{{ t('done') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showQueueSheet" class="field-picker-sheet" @click.self="closeQueueSheet">
+      <div
+        class="field-picker-panel queue-sheet-panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('queueTitle')"
+      >
+        <div class="bottom-sheet-handle" />
+        <div class="prod-picker-head">
+          <p class="prod-picker-label">{{ t('queueTitle') }}</p>
+          <span class="prod-picker-count">
+            {{ queuePending.length }}/{{ queueStops.length || trip.nextStop?.totalStops || 0 }}
+          </span>
+        </div>
+        <div v-if="queueLoading" class="queue-sheet-list" aria-busy="true">
+          <FieldSkeleton variant="queue-row" :count="4" />
+        </div>
+        <div v-else class="queue-sheet-list">
+          <article
+            v-for="(stop, idx) in queuePending"
+            :key="stop.id || stop.customerId"
+            class="queue-sheet-row"
+            :class="{ 'is-next': idx === 0 }"
+          >
+            <div class="queue-sheet-top">
+              <PersonAvatar
+                type="customer"
+                :name="stopCustomer(stop).name"
+                :photo="stopCustomer(stop).photo"
+                :phone="stopCustomer(stop).phone"
+                :address="stopAddress(stop)"
+                :card-no="stopCustomer(stop).cardNo"
+                :balance="stopCustomer(stop).balance"
+                size="lg"
+              />
+              <div class="queue-sheet-body">
+                <div class="queue-sheet-name-row">
+                  <strong>{{ stopCustomer(stop).name }}</strong>
+                  <span v-if="idx === 0" class="queue-sheet-badge">{{ t('queueNext') }}</span>
+                </div>
+                <p v-if="stopAddress(stop)" class="queue-sheet-address">{{ stopAddress(stop) }}</p>
+                <div class="queue-sheet-actions">
+                  <a
+                    v-if="telHref(stopCustomer(stop).phone)"
+                    class="queue-sheet-call"
+                    :href="telHref(stopCustomer(stop).phone)"
+                    @click.stop
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.9"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M6.6 3.8h2.3l1.1 3.2-1.5 1.5a13.2 13.2 0 0 0 5.5 5.5l1.5-1.5 3.2 1.1v2.3a1.7 1.7 0 0 1-1.7 1.7A15.2 15.2 0 0 1 4.9 5.5 1.7 1.7 0 0 1 6.6 3.8Z"
+                      />
+                    </svg>
+                    {{ formatPhone(stopCustomer(stop).phone) }}
+                  </a>
+                  <a
+                    v-if="stopMapHref(stop)"
+                    class="queue-sheet-map"
+                    :href="stopMapHref(stop)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    @click.stop
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.9"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10Z"
+                      />
+                      <circle cx="12" cy="11" r="2.2" fill="none" stroke="currentColor" stroke-width="1.9" />
+                    </svg>
+                    {{ t('orderOpenMaps') }}
+                  </a>
+                </div>
+                <div class="queue-sheet-prods">
+                  <span
+                    v-for="line in stopProducts(stop)"
+                    :key="`${stop.id}-${line.productId}`"
+                    class="prod-cell"
+                    :title="line.productName"
+                  >
+                    <img :src="productThumb(line)" :alt="line.productName || ''" @error="onProductIconError" />
+                    <b>×{{ line.qty }}</b>
+                  </span>
+                  <span v-if="!stopProducts(stop).length" class="muted">{{ t('queueNoProducts') }}</span>
+                </div>
+              </div>
+              <span class="queue-sheet-num">{{ idx + 1 }}</span>
+            </div>
+          </article>
+          <p v-if="!queuePending.length" class="muted queue-sheet-status">{{ t('queueAllDone') }}</p>
+          <template v-if="queueDone.length">
+            <p class="queue-sheet-section">{{ t('queueDone') }} · {{ queueDone.length }}</p>
+            <article
+              v-for="stop in queueDone"
+              :key="`done-${stop.id || stop.customerId}`"
+              class="queue-sheet-row is-done"
+            >
+              <div class="queue-sheet-top">
+                <PersonAvatar
+                  type="customer"
+                  :name="stopCustomer(stop).name"
+                  :photo="stopCustomer(stop).photo"
+                  size="lg"
+                />
+                <div class="queue-sheet-body">
+                  <strong>{{ stopCustomer(stop).name }}</strong>
+                  <div class="queue-sheet-prods">
+                    <span
+                      v-for="line in stopProducts(stop)"
+                      :key="`done-${stop.id}-${line.productId}`"
+                      class="prod-cell"
+                      :title="line.productName"
+                    >
+                      <img :src="productThumb(line)" :alt="line.productName || ''" @error="onProductIconError" />
+                      <b>×{{ line.qty }}</b>
+                    </span>
+                  </div>
+                </div>
+                <span class="queue-sheet-num" aria-hidden="true">✓</span>
+              </div>
+            </article>
+          </template>
+        </div>
+        <div class="prod-picker-actions">
+          <button type="button" class="btn btn-primary sheet-done-btn" @click="closeQueueSheet">{{ t('done') }}</button>
         </div>
       </div>
     </div>

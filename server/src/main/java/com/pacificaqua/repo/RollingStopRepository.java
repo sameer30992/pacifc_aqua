@@ -19,6 +19,14 @@ public interface RollingStopRepository extends JpaRepository<RollingStop, Long> 
   Optional<RollingStop> findByRollingIdAndCustomerId(Long rollingId, Long customerId);
 
   @Query("""
+      select s from RollingStop s
+      join Rolling r on r.id = s.rollingId
+      where r.active = true
+        and s.customerId = :customerId
+      """)
+  List<RollingStop> findActiveStopsForCustomer(@Param("customerId") Long customerId);
+
+  @Query("""
       select distinct s.customerId from RollingStop s
       join Rolling r on r.id = s.rollingId
       where r.active = true

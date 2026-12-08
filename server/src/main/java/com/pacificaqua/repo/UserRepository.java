@@ -42,4 +42,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
   boolean existsByPhone(String phone);
   boolean existsByEmailIgnoreCase(String email);
+
+  long countByRoleAndStatus(UserRole role, UserStatus status);
+
+  @Query("select distinct u.avatarPath from User u where u.avatarPath is not null and u.avatarPath <> ''")
+  List<String> findAllAvatarPaths();
 }

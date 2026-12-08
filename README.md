@@ -17,6 +17,20 @@ REST paths have **no `/api` prefix** (e.g. `POST /auth/login`, `GET /visits`).
 - Node 20+
 - Docker Desktop (for MySQL)
 
+## Backend tests (required before prod)
+
+Unit tests + **≥90% JaCoCo line coverage** gate (business logic; entities/DTOs/repos excluded).
+
+```bash
+# From repo root — fails if tests fail or coverage < 90%
+./scripts/verify-backend.sh
+
+# Or directly:
+cd server && mvn verify
+```
+
+Coverage HTML report: `server/target/site/jacoco/index.html`.
+
 ## Run
 
 ```bash
@@ -35,7 +49,10 @@ npm run dev
 ```
 
 - Admin UI: http://127.0.0.1:5173  
+- Field UI (Mac browser): http://127.0.0.1:5174 — `cd admin-web && npm run dev:field`  
 - API: http://127.0.0.1:8080  
+
+Field Android APK (Capacitor, no Play Store): see [docs/FIELD_APP.md](docs/FIELD_APP.md).
 
 ### Seed login
 
@@ -80,10 +97,20 @@ cp .env.example .env
 # Set APP_CORS_ORIGINS=https://YOUR_DOMAIN and APP_COOKIE_SECURE=true
 ```
 
-### 3) Launch
+### 3) Launch (tests + coverage gate first)
+
+Prod Docker build runs `mvn verify` (tests + 90% coverage). Prefer the gated deploy script:
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+# Runs verify-backend.sh, then compose up --build. Aborts if coverage < 90%.
+./scripts/deploy-prod.sh
+```
+
+Or manually:
+
+```bash
+./scripts/verify-backend.sh
+docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml up -d --build
 ```
 
 Open `https://YOUR_DOMAIN`. Change the seed owner password (`9999999999` / `admin123`) immediately.

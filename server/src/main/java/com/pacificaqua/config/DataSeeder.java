@@ -8,11 +8,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+/** Local/dev bootstrap only — never runs with the {@code prod} profile. */
 @Component
+@Profile("!prod")
 public class DataSeeder implements ApplicationRunner {
   private static final Logger log = LoggerFactory.getLogger(DataSeeder.class);
 
@@ -47,7 +50,7 @@ public class DataSeeder implements ApplicationRunner {
     owner.setRole(UserRole.SUPERADMIN);
     owner.setStatus(UserStatus.ACTIVE);
     users.save(owner);
-    log.info("Seeded owner user phone=9999999999 password=admin123");
+    log.info("Seeded owner user phone=9999999999 password=admin123 (dev only)");
   }
 
   private void seedHelper(String name, String phone) {

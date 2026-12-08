@@ -202,7 +202,9 @@ public class ProductService {
     if (req.stock() != null) p.setStock(req.stock());
     if (req.status() != null) p.setStatus(req.status());
     if (req.imagePath() != null) {
-      p.setImagePath(images.persistProduct(req.imagePath().isBlank() ? null : req.imagePath()));
+      String previous = p.getImagePath();
+      p.setImagePath(
+          images.persistProduct(req.imagePath().isBlank() ? null : req.imagePath(), previous));
     }
   }
 

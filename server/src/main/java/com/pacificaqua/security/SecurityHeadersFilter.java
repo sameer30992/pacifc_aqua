@@ -17,14 +17,21 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
+    String uri = request.getRequestURI() != null ? request.getRequestURI() : "";
+    boolean upload = uri.startsWith("/uploads/");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("X-Frame-Options", "DENY");
     response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     response.setHeader("X-Permitted-Cross-Domain-Policies", "none");
-    // API JSON — keep CSP tight; SPA CSP is also set in index.html
-    if (request.getRequestURI() != null && !request.getRequestURI().startsWith("/uploads/")) {
+    // Uploads are loaded as <img> from Capacitor WebView (different origin).
+    if (upload) {
+      response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      response.setHeader("Access-Control-Allow-Origin", "*");
+      response.setHeader("Cache-Control", "public, max-age=86400");
+    } else {
+      response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      // API JSON — keep CSP tight; SPA CSP is also set in index.html
       response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
     }
     filterChain.doFilter(request, response);

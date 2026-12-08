@@ -25,8 +25,11 @@ public class LoginLockoutService {
 
   public void onFailure(String key) {
     states.compute(key, (k, prev) -> {
-      int fails = (prev == null || prev.lockedUntil < System.currentTimeMillis()) ? 1 : prev.failures + 1;
-      long until = fails >= MAX_FAILURES ? System.currentTimeMillis() + LOCK_MS : 0L;
+      long now = System.currentTimeMillis();
+      // lockedUntil==0 means "not locked"; only reset the counter after an expired lock window
+      boolean lockExpired = prev != null && prev.lockedUntil > 0 && prev.lockedUntil < now;
+      int fails = (prev == null || lockExpired) ? 1 : prev.failures + 1;
+      long until = fails >= MAX_FAILURES ? now + LOCK_MS : 0L;
       return new State(fails >= MAX_FAILURES ? 0 : fails, until);
     });
   }

@@ -1,9 +1,10 @@
-# Build
+# Build + unit tests + 90% coverage gate (JaCoCo)
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
 COPY pom.xml .
 COPY src ./src
-RUN mvn -q -DskipTests package
+# verify = test + jacoco:check (≥90% line coverage). Fail build if tests/coverage fail.
+RUN mvn -B verify
 
 # Runtime
 FROM eclipse-temurin:17-jre-jammy

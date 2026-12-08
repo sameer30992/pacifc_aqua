@@ -3,13 +3,11 @@ package com.pacificaqua.auth;
 import com.pacificaqua.auth.AuthDtos.AuthResponse;
 import com.pacificaqua.auth.AuthDtos.LoginRequest;
 import com.pacificaqua.auth.AuthDtos.ProfileUpdateRequest;
-import com.pacificaqua.auth.AuthDtos.SignupRequest;
 import com.pacificaqua.auth.AuthDtos.UserDto;
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.common.AvatarStorageService;
 import com.pacificaqua.common.TextSanitizer;
 import com.pacificaqua.domain.User;
-import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import com.pacificaqua.repo.UserRepository;
 import com.pacificaqua.security.LoginLockoutService;
@@ -109,34 +107,21 @@ public class AuthService {
       user.setPhone(phone);
     }
     if (passChange) {
-      if (req.currentPassword() != null && req.newPassword().equals(req.currentPassword())) {
+      String nextPass = req.newPassword().trim();
+      if (nextPass.length() < 8) {
+        throw ApiException.badRequest("Password must be at least 8 characters");
+      }
+      if (req.currentPassword() != null && nextPass.equals(req.currentPassword())) {
         throw ApiException.badRequest("New password must be different");
       }
-      user.setPasswordHash(encoder.encode(req.newPassword()));
+      user.setPasswordHash(encoder.encode(nextPass));
     }
     if (avatarTouched) {
-      user.setAvatarPath(avatars.persist(req.avatarPath().isBlank() ? null : req.avatarPath()));
+      String previous = user.getAvatarPath();
+      user.setAvatarPath(
+          avatars.persist(req.avatarPath().isBlank() ? null : req.avatarPath(), previous));
     }
     return toDto(users.save(user));
-  }
-
-  /** Public signup → ACCOUNTANT (office). Helpers are created by staff. */
-  @Transactional
-  public AuthResponse signup(SignupRequest req) {
-    String phone = normalizePhone(req.phone());
-    if (users.existsByPhone(phone)) {
-      throw ApiException.conflict("Phone already registered");
-    }
-    String name = TextSanitizer.cleanRequired(req.name(), "Name");
-    if (name.length() > 120) throw ApiException.badRequest("Name too long");
-    User user = new User();
-    user.setName(name);
-    user.setPhone(phone);
-    user.setPasswordHash(encoder.encode(req.password()));
-    user.setRole(UserRole.ACCOUNTANT);
-    user.setStatus(UserStatus.ACTIVE);
-    users.save(user);
-    return tokensFor(user);
   }
 
   private static String normalizePhone(String raw) {

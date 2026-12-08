@@ -5,6 +5,7 @@ import PersonAvatar from '@/components/PersonAvatar.vue'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import CustomerCardChip from '@/components/CustomerCardChip.vue'
 import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
+import AssignOrderModal from '@/components/AssignOrderModal.vue'
 import HelperSuggestField from '@/components/HelperSuggestField.vue'
 import IosDateRangeField from '@/components/IosDateRangeField.vue'
 import IosDateTimeField from '@/components/IosDateTimeField.vue'
@@ -45,11 +46,14 @@ function helperPerson(o) {
   }
 }
 const error = ref('')
-const fieldErrors = reactive({ customer: '', helper: '', products: '', scheduledAt: '' })
+const fieldErrors = reactive({ customer: '', products: '', scheduledAt: '' })
 const showForm = ref(false)
+const saving = ref(false)
 const editingOrderId = ref(null)
-/** When true, helper is required (Assign flow). */
-const assignMode = ref(false)
+/** Preserve assignee when editing order details (assign is a separate modal). */
+const editingHelperId = ref(null)
+const showAssign = ref(false)
+const assignOrder = ref(null)
 const openMenuId = ref(null)
 const menuPos = ref({ top: 0, left: 0 })
 const showDeliver = ref(false)
@@ -63,7 +67,7 @@ const deliverForm = reactive({
   visitAt: '',
 })
 const filters = reactive({
-  status: 'TODAY_UNASSIGNED',
+  status: 'PENDING',
   dateFrom: '',
   dateTo: '',
   customer: '',
@@ -76,8 +80,6 @@ const pageSizeOptions = [10, 25, 50, 100]
 
 const customerQ = ref('')
 const selectedCustomer = ref(null)
-
-const selectedHelper = ref(null)
 
 const orderLines = ref([])
 const showPicker = ref(false)
@@ -135,16 +137,8 @@ const addProductLabel = computed(() =>
   orderLines.value.length ? '＋ Add another product' : '＋ Add product',
 )
 
-const formTitle = computed(() => {
-  if (assignMode.value) return 'Assign order'
-  if (editingOrderId.value) return 'Edit order'
-  return 'New order'
-})
-const formSaveLabel = computed(() => {
-  if (assignMode.value) return 'Assign to helper'
-  if (editingOrderId.value) return 'Save changes'
-  return 'Save order'
-})
+const formTitle = computed(() => (editingOrderId.value ? 'Edit order' : 'New order'))
+const formSaveLabel = computed(() => (editingOrderId.value ? 'Save changes' : 'Save order'))
 
 const statusOptions = [
   { value: 'TODAY_UNASSIGNED', label: 'Needs assign today' },
@@ -387,25 +381,6 @@ function clearCustomer() {
   customerQ.value = ''
 }
 
-function selectHelper(h) {
-  selectedHelper.value = h
-  fieldErrors.helper = ''
-}
-
-function onHelperIdChange(id) {
-  fieldErrors.helper = ''
-  if (id === '' || id == null) {
-    selectedHelper.value = null
-    return
-  }
-  selectedHelper.value =
-    helpersStore.byId(id) || selectedHelper.value
-}
-
-function clearHelper() {
-  selectedHelper.value = null
-}
-
 function stepQty(line, delta) {
   line.qty = Math.max(1, Number(line.qty || 1) + delta)
 }
@@ -458,13 +433,11 @@ function resetOrderForm() {
   showPicker.value = false
   pickSelected.value = new Set()
   selectedCustomer.value = null
-  selectedHelper.value = null
   customerQ.value = ''
   addressSuggestions.value = []
   addressSuggestOpen.value = false
   error.value = ''
   fieldErrors.customer = ''
-  fieldErrors.helper = ''
   fieldErrors.products = ''
   fieldErrors.scheduledAt = ''
 }
@@ -483,17 +456,7 @@ function fillOrderForm(o) {
     if (fresh && selectedCustomer.value?.id === o.customerId) selectedCustomer.value = fresh
   })
   customerQ.value = ''
-
-  if (o.helperId) {
-    const helper = helpersStore.byId(o.helperId)
-    selectedHelper.value = helper || {
-      id: o.helperId,
-      name: o.helperName,
-      avatarPath: o.helperAvatarPath,
-    }
-  } else {
-    selectedHelper.value = null
-  }
+  editingHelperId.value = o.helperId || null
 
   form.scheduledAt = o.scheduledAt || new Date().toISOString()
   form.deliveryAddress = o.deliveryAddress || ''
@@ -511,7 +474,7 @@ function fillOrderForm(o) {
 function openCreate() {
   closeMenus()
   editingOrderId.value = null
-  assignMode.value = false
+  editingHelperId.value = null
   resetOrderForm()
   showForm.value = true
 }
@@ -520,7 +483,6 @@ function openEdit(o) {
   closeMenus()
   if (o.status !== 'PENDING') return
   editingOrderId.value = o.id
-  assignMode.value = false
   resetOrderForm()
   fillOrderForm(o)
   showForm.value = true
@@ -529,17 +491,25 @@ function openEdit(o) {
 function openAssign(o) {
   closeMenus()
   if (o.status !== 'PENDING') return
-  editingOrderId.value = o.id
-  assignMode.value = true
-  resetOrderForm()
-  fillOrderForm(o)
-  showForm.value = true
+  assignOrder.value = o
+  showAssign.value = true
+}
+
+function closeAssign() {
+  showAssign.value = false
+  assignOrder.value = null
+}
+
+async function onAssigned() {
+  closeAssign()
+  await load()
 }
 
 function closeForm() {
+  if (saving.value) return
   showForm.value = false
   editingOrderId.value = null
-  assignMode.value = false
+  editingHelperId.value = null
   showPicker.value = false
   addressSuggestOpen.value = false
 }
@@ -579,9 +549,9 @@ function pickAddressSuggestion(s) {
 }
 
 async function save() {
+  if (saving.value) return
   error.value = ''
   fieldErrors.customer = ''
-  fieldErrors.helper = ''
   fieldErrors.products = ''
   fieldErrors.scheduledAt = ''
 
@@ -601,10 +571,6 @@ async function save() {
       fieldErrors.scheduledAt = 'Order date cannot be in the past · pick today or a future date'
       ok = false
     }
-  }
-  if (assignMode.value && !selectedHelper.value?.id) {
-    fieldErrors.helper = 'Choose a helper to assign'
-    ok = false
   }
   const lines = orderLines.value
     .filter((l) => l.productId && l.qty > 0)
@@ -626,7 +592,8 @@ async function save() {
 
   const payload = {
     customerId: selectedCustomer.value.id,
-    helperId: selectedHelper.value?.id || null,
+    // Create unassigned; edit keeps existing assignee (use Assign popup to change).
+    helperId: editingOrderId.value ? editingHelperId.value : null,
     scheduledAt: form.scheduledAt,
     deliveryAddress: form.deliveryAddress || null,
     mapLink: form.mapLink || null,
@@ -636,17 +603,21 @@ async function save() {
     lines,
   }
 
+  saving.value = true
   try {
     if (editingOrderId.value) {
       await http.put(`/orders/${editingOrderId.value}`, payload)
     } else {
       await http.post('/orders', payload)
     }
+    saving.value = false
     closeForm()
     await load()
   } catch (e) {
     error.value = e.response?.data?.message
       || (editingOrderId.value ? 'Failed to update order' : 'Failed to create order')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -827,8 +798,9 @@ onUnmounted(() => {
         class="orders-filter-select"
         wrap-class="orders-filter-helper-wrap"
         :helpers="helpers"
-        placeholder="All helpers"
-        aria-label="Helper filter"
+        placeholder="All drivers"
+        all-label="All drivers"
+        aria-label="Driver filter"
         @change="load"
       />
       <IosSelectField
@@ -848,7 +820,7 @@ onUnmounted(() => {
             <th>Customer</th>
             <th>Products</th>
             <th>Delivery address</th>
-            <th>Helper</th>
+            <th>Driver</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -1005,11 +977,18 @@ onUnmounted(() => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="newOrderTitle"
+          :aria-busy="saving"
         >
           <div class="admin-form new-order-form">
             <div class="new-order-modal-head">
               <h2 id="newOrderTitle" class="screen-title">{{ formTitle }}</h2>
-              <button type="button" class="modal-close-btn" aria-label="Close" @click="closeForm">×</button>
+              <button
+                type="button"
+                class="modal-close-btn"
+                aria-label="Close"
+                :disabled="saving"
+                @click="closeForm"
+              >×</button>
             </div>
             <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
@@ -1262,28 +1241,6 @@ onUnmounted(() => {
                 />
               </div>
 
-              <div
-                class="form-field span-2"
-                :class="{ 'has-error': !!fieldErrors.helper }"
-              >
-                <HelperSuggestField
-                  :model-value="selectedHelper?.id ?? ''"
-                  :helpers="helpers"
-                  :include-all="false"
-                  :label="assignMode ? 'Helper *' : 'Helper (optional)'"
-                  placeholder="Assign later or search helper…"
-                  aria-label="Helper"
-                  wrap-class="order-form-helper-wrap"
-                  @update:model-value="onHelperIdChange"
-                  @select="(h) => h && selectHelper(h)"
-                  @clear="clearHelper"
-                />
-                <p v-if="fieldErrors.helper" class="field-error">{{ fieldErrors.helper }}</p>
-                <p v-else-if="!assignMode" class="muted" style="margin:0.35rem 0 0;font-size:0.72rem">
-                  Leave empty to assign on the delivery day
-                </p>
-              </div>
-
               <div class="form-field">
                 <label>Advance paid</label>
                 <div class="order-advance-input">
@@ -1323,8 +1280,19 @@ onUnmounted(() => {
             </div>
 
             <div class="form-actions">
-              <button type="button" class="btn btn-ghost" @click="closeForm">Cancel</button>
-              <button type="button" class="btn btn-primary" @click="save">{{ formSaveLabel }}</button>
+              <button type="button" class="btn btn-ghost" :disabled="saving" @click="closeForm">
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary order-save-btn"
+                :disabled="saving"
+                :aria-busy="saving"
+                @click="save"
+              >
+                <span v-if="saving" class="cust-suggest-spinner" aria-hidden="true" />
+                <span>{{ saving ? 'Saving…' : formSaveLabel }}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1340,13 +1308,12 @@ onUnmounted(() => {
         @click.stop
       >
         <button
-          v-if="!openMenuOrder.helperId"
           type="button"
           role="menuitem"
           @click="openAssign(openMenuOrder)"
         >
           <span class="omi omi-edit" aria-hidden="true" />
-          Assign helper
+          {{ openMenuOrder.helperId ? 'Reassign' : 'Assign' }}
         </button>
         <button type="button" role="menuitem" @click="openEdit(openMenuOrder)">
           <span class="omi omi-edit" aria-hidden="true" />
@@ -1367,6 +1334,13 @@ onUnmounted(() => {
         </button>
       </div>
     </Teleport>
+
+    <AssignOrderModal
+      :open="showAssign"
+      :order="assignOrder"
+      @close="closeAssign"
+      @saved="onAssigned"
+    />
 
     <VisitEntryModal
       :open="showDeliver"

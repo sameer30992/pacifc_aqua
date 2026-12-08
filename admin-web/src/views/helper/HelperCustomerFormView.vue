@@ -41,7 +41,7 @@ async function save() {
 
 <template>
   <div class="screen active">
-    <button type="button" class="back-link" @click="router.push({ name: 'helper-customers' })">← {{ t('customers') }}</button>
+    <button type="button" class="back-link" @click="router.push({ name: 'helper-customers' })">{{ t('customers') }}</button>
     <h2 class="screen-title">{{ t('customerFormTitle') }}</h2>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
     <div class="form-field">

@@ -17,8 +17,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,9 +46,20 @@ public class PlantService {
 
   @Transactional(readOnly = true)
   public List<TripResponse> list(LocalDate from, LocalDate to) {
-    Instant fromTs = from == null ? null : from.atStartOfDay(ZONE).toInstant();
-    Instant toTs = to == null ? null : to.plusDays(1).atStartOfDay(ZONE).toInstant();
-    return trips.search(fromTs, toTs).stream().map(this::toDto).toList();
+    LocalDate end = to;
+    LocalDate start = from;
+    if (start == null && end == null) {
+      // Default: last 14 days — avoids unbounded plant history on every open.
+      end = LocalDate.now(ZONE);
+      start = end.minusDays(13);
+    } else if (start == null) {
+      start = end.minusDays(13);
+    } else if (end == null) {
+      end = start.plusDays(13);
+    }
+    Instant fromTs = start.atStartOfDay(ZONE).toInstant();
+    Instant toTs = end.plusDays(1).atStartOfDay(ZONE).toInstant();
+    return toDtoList(trips.search(fromTs, toTs));
   }
 
   @Transactional(readOnly = true)
@@ -209,12 +222,37 @@ public class PlantService {
     return toDto(trips.save(trip));
   }
 
+  private List<TripResponse> toDtoList(List<PlantTrip> list) {
+    if (list == null || list.isEmpty()) return List.of();
+    Set<Long> helperIds = new HashSet<>();
+    Set<Long> productIds = new HashSet<>();
+    for (PlantTrip t : list) {
+      if (t.getHelperId() != null) helperIds.add(t.getHelperId());
+      for (PlantTripLine l : t.getLines()) {
+        if (l.getProductId() != null) productIds.add(l.getProductId());
+      }
+    }
+    Map<Long, com.pacificaqua.domain.User> helperById = new HashMap<>();
+    for (var u : users.findAllById(helperIds)) helperById.put(u.getId(), u);
+    Map<Long, Product> productById = new HashMap<>();
+    for (Product p : products.findAllById(productIds)) productById.put(p.getId(), p);
+    return list.stream().map(t -> toDto(t, helperById, productById)).toList();
+  }
+
   private TripResponse toDto(PlantTrip t) {
-    var helper = users.findById(t.getHelperId()).orElse(null);
+    return toDtoList(List.of(t)).get(0);
+  }
+
+  private TripResponse toDto(
+      PlantTrip t,
+      Map<Long, com.pacificaqua.domain.User> helperById,
+      Map<Long, Product> productById) {
+    var helper = helperById.get(t.getHelperId());
     String helperName = helper != null ? helper.getName() : "";
     String helperAvatar = helper != null ? helper.getAvatarPath() : null;
     List<TripLineResponse> lines = t.getLines().stream().map(l -> {
-      String name = products.findById(l.getProductId()).map(Product::getName).orElse("?");
+      Product p = productById.get(l.getProductId());
+      String name = p != null ? p.getName() : "?";
       return new TripLineResponse(
           l.getProductId(), name, l.getQtyLifted(), l.getQtyDelivered(),
           l.getQtyReturnedFull(), l.getQtyEmpties(), l.getVarianceNote());

@@ -10,6 +10,9 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,9 +21,12 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AvatarStorageService {
+  private static final Logger log = LoggerFactory.getLogger(AvatarStorageService.class);
   private static final Set<String> ALLOWED = Set.of("jpg", "jpeg", "png", "webp", "gif");
   private static final Pattern SAFE_EXISTING = Pattern.compile(
       "^/(uploads/(avatars|products)/[a-f0-9]{16,64}\\.(jpg|jpeg|png|webp|gif)|assets/[a-zA-Z0-9._/-]{1,200})$");
+  private static final Pattern UPLOAD_FILE = Pattern.compile(
+      "^/uploads/(avatars|products)/[a-f0-9]{16,64}\\.(jpg|jpeg|png|webp|gif)$");
 
   private final AppProperties props;
   private Path root;
@@ -45,22 +51,36 @@ public class AvatarStorageService {
    * @return stored public path like /uploads/avatars/….jpg, or null
    */
   public String persist(String input) {
-    return persist(input, "avatars");
+    return persistReplacing(input, "avatars", null);
+  }
+
+  public String persist(String input, String previousPath) {
+    return persistReplacing(input, "avatars", previousPath);
   }
 
   /** Same as {@link #persist(String)} but under {@code /uploads/products/}. */
   public String persistProduct(String input) {
-    return persist(input, "products");
+    return persistReplacing(input, "products", null);
   }
 
-  private String persist(String input, String folder) {
-    if (input == null || input.isBlank()) return null;
+  public String persistProduct(String input, String previousPath) {
+    return persistReplacing(input, "products", previousPath);
+  }
+
+  private String persistReplacing(String input, String folder, String previousPath) {
+    if (input == null || input.isBlank()) {
+      deleteIfManaged(previousPath);
+      return null;
+    }
     String trimmed = input.trim();
     if (!trimmed.startsWith("data:")) {
       // Seeded products use "assets/…" without a leading slash; normalize.
       String path = trimmed.startsWith("/") ? trimmed : "/" + trimmed;
       if (path.contains("..") || path.contains("\\") || !SAFE_EXISTING.matcher(path).matches()) {
         throw ApiException.badRequest("Invalid image path");
+      }
+      if (previousPath != null && !previousPath.equals(path)) {
+        deleteIfManaged(previousPath);
       }
       return path;
     }
@@ -99,7 +119,45 @@ public class AvatarStorageService {
     } catch (IOException e) {
       throw ApiException.badRequest("Could not save image");
     }
-    return "/uploads/" + folder + "/" + filename;
+    String publicPath = "/uploads/" + folder + "/" + filename;
+    if (previousPath != null && !previousPath.equals(publicPath)) {
+      deleteIfManaged(previousPath);
+    }
+    return publicPath;
+  }
+
+  /** Delete a managed upload file if the path looks like one we wrote. */
+  public void deleteIfManaged(String publicPath) {
+    if (publicPath == null || publicPath.isBlank()) return;
+    String path = publicPath.trim();
+    if (!UPLOAD_FILE.matcher(path).matches()) return;
+    String relative = path.substring("/uploads/".length());
+    Path dest = root.resolve(relative).normalize();
+    if (!dest.startsWith(root)) return;
+    try {
+      boolean deleted = Files.deleteIfExists(dest);
+      if (deleted) log.info("Deleted unused upload {}", path);
+    } catch (IOException e) {
+      log.warn("Could not delete upload {}: {}", path, e.toString());
+    }
+  }
+
+  public boolean isManagedUpload(String publicPath) {
+    return publicPath != null && UPLOAD_FILE.matcher(publicPath.trim()).matches();
+  }
+
+  /** List managed files under avatars/ and products/. */
+  public Stream<Path> listManagedFiles() throws IOException {
+    Path avatars = root.resolve("avatars");
+    Path products = root.resolve("products");
+    Stream<Path> a = Files.exists(avatars) ? Files.list(avatars) : Stream.empty();
+    Stream<Path> p = Files.exists(products) ? Files.list(products) : Stream.empty();
+    return Stream.concat(a, p).filter(Files::isRegularFile);
+  }
+
+  public String toPublicPath(Path file) {
+    Path rel = root.relativize(file.normalize());
+    return "/uploads/" + rel.toString().replace('\\', '/');
   }
 
   private static String extensionFromMeta(String meta) {

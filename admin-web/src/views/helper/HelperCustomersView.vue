@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import CustomerCardChip from '@/components/CustomerCardChip.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
 
 const router = useRouter()
 const { t } = inject('fieldUi')
@@ -51,6 +52,7 @@ onMounted(load)
     </div>
     <input v-model="q" type="search" :placeholder="t('searchOther')" style="margin-bottom: 0.55rem" />
     <div class="list-card">
+      <FieldSkeleton v-if="loading && !rows.length" variant="customer-row" :count="6" />
       <div v-for="c in rows" :key="c.id" class="sale-row has-avatar">
         <PersonAvatar
           type="customer"

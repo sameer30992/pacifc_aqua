@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
+import { useHelpersStore } from '@/stores/helpers'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { canManageStaff, ROLE_LABELS } from '@/utils/rbac'
 
@@ -10,6 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const customersStore = useCustomersStore()
+const helpersStore = useHelpersStore()
 const collapsed = ref(false)
 const navOpen = ref(false)
 
@@ -81,8 +83,9 @@ function onTipFocusOut(e) {
 }
 
 onMounted(() => {
-  // Warm browser customer cache; sync-meta keeps it fresh when DB changes.
+  // Warm browser caches; force helpers so profile name edits from field app show up.
   customersStore.ensureLoaded().catch(() => {})
+  helpersStore.ensureLoaded({ force: true }).catch(() => {})
   document.addEventListener('pointerover', onTipPointerOver, true)
   document.addEventListener('pointerout', onTipPointerOut, true)
   document.addEventListener('focusin', onTipFocusIn)

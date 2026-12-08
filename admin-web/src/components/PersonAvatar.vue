@@ -187,11 +187,17 @@ function onAvatarClick(ev) {
   showCard({ pin: true })
 }
 
+function formatPhoneDisplay(phone) {
+  const raw = String(phone || '').replace(/\D/g, '')
+  if (raw.length === 10) return `${raw.slice(0, 5)} ${raw.slice(5)}`
+  return String(phone || '').trim()
+}
+
 function onCall(ev) {
   ev.preventDefault()
   ev.stopPropagation()
   if (!props.phone) return
-  window.location.href = `tel:${String(props.phone).replace(/\s+/g, '')}`
+  window.location.href = `tel:${String(props.phone).replace(/\D/g, '')}`
 }
 
 function onOpenDetail(ev) {
@@ -292,24 +298,26 @@ watch(
                 {{ roleLabel }}
               </span>
             </div>
-            <div v-if="phone" class="person-hover-phone-row">
-              <a
-                class="person-hover-line person-hover-phone"
-                :href="`tel:${String(phone).replace(/\s+/g, '')}`"
-                @click="onCall"
-              >
-                {{ phone }}
-              </a>
-              <a
-                class="person-hover-call-ico"
-                :href="`tel:${String(phone).replace(/\s+/g, '')}`"
-                title="Call"
-                aria-label="Call"
-                @click="onCall"
-              >
-                <span aria-hidden="true">☎</span>
-              </a>
-            </div>
+            <a
+              v-if="phone"
+              class="phone-call-pill person-hover-call-pill"
+              :href="`tel:${String(phone).replace(/\D/g, '')}`"
+              title="Call"
+              aria-label="Call"
+              @click="onCall"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M6.6 3.8h2.3l1.1 3.2-1.5 1.5a13.2 13.2 0 0 0 5.5 5.5l1.5-1.5 3.2 1.1v2.3a1.7 1.7 0 0 1-1.7 1.7A15.2 15.2 0 0 1 4.9 5.5 1.7 1.7 0 0 1 6.6 3.8Z"
+                />
+              </svg>
+              {{ formatPhoneDisplay(phone) }}
+            </a>
             <p v-if="address" class="person-hover-line">{{ address }}</p>
             <p v-else-if="email" class="person-hover-line">{{ email }}</p>
 
@@ -444,45 +452,35 @@ watch(
   word-break: break-word;
 }
 
-.person-hover-phone-row {
+.person-hover-call-pill {
+  margin-top: 0.35rem;
+}
+
+.phone-call-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.28rem;
+  gap: 0.32rem;
+  width: fit-content;
   max-width: 100%;
-}
-
-.person-hover-phone-row .person-hover-line {
-  margin: 0;
-}
-
-.person-hover-phone {
-  color: #1967d2;
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.person-hover-phone:hover {
-  text-decoration: underline;
-}
-
-.person-hover-call-ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.55rem;
-  height: 1.55rem;
-  flex-shrink: 0;
+  padding: 0.32rem 0.65rem 0.32rem 0.5rem;
   border-radius: 999px;
-  background: #e8f0fe;
-  color: #1967d2;
+  background: #e8f8ef;
+  color: #047857;
+  font-size: 0.84rem;
+  font-weight: 750;
+  line-height: 1.2;
   text-decoration: none;
-  font-size: 0.78rem;
-  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.person-hover-call-ico:hover {
-  background: #d2e3fc;
+.phone-call-pill svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+}
+
+.phone-call-pill:hover {
+  background: #d7f3e3;
 }
 
 .person-hover-due {

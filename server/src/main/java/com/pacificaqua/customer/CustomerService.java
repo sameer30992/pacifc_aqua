@@ -129,7 +129,8 @@ public class CustomerService {
     c.setCardNo(TextSanitizer.clean(blank(req.cardNo())));
     c.setNotes(TextSanitizer.clean(blank(req.notes())));
     c.setRouteHelperId(req.routeHelperId());
-    c.setAvatarPath(avatars.persist(req.avatarPath()));
+    String previous = c.getAvatarPath();
+    c.setAvatarPath(avatars.persist(req.avatarPath(), previous));
   }
 
   private CustomerResponse toDto(Customer c, BigDecimal outstanding) {

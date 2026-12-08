@@ -12,7 +12,8 @@ import org.springframework.data.repository.query.Param;
 public interface PlantTripRepository extends JpaRepository<PlantTrip, Long> {
 
   @Query("""
-      select t from PlantTrip t
+      select distinct t from PlantTrip t
+      left join fetch t.lines
       where (:from is null or t.startedAt >= :from)
         and (:to is null or t.startedAt < :to)
       order by t.startedAt desc

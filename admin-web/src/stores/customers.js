@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import http from '@/api/http'
 
-const CACHE_KEY = 'pa_customers_cache_v1'
+const CACHE_KEY = 'pa_customers_cache_v2'
 
 function readCache() {
   try {

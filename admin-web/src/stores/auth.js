@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import http from '@/api/http'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { isFieldTarget, useBearerAuth } from '@/utils/appTarget'
+import { clearTokens, setTokens } from '@/utils/tokenStorage'
 import {
   APP_MODE_ADMIN,
   APP_MODE_FIELD,
@@ -23,10 +25,17 @@ function clearLegacyTokens() {
 clearLegacyTokens()
 
 function defaultAppModeGuess() {
+  if (isFieldTarget()) return APP_MODE_FIELD
   if (typeof navigator === 'undefined') return APP_MODE_ADMIN
   const ua = navigator.userAgent || ''
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
   return mobile ? APP_MODE_FIELD : APP_MODE_ADMIN
+}
+
+function applySessionTokens(data) {
+  if (data?.accessToken) {
+    setTokens(data.accessToken, data.refreshToken)
+  }
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -56,6 +65,7 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(APP_MODE_KEY)
     appMode.value = defaultAppModeGuess()
     clearLegacyTokens()
+    clearTokens()
     try {
       useCustomersStore().clear()
       useHelpersStore().clear()
@@ -65,27 +75,28 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function login(phoneOrEmail, password, mode) {
-    const appModeBody = mode === APP_MODE_FIELD ? APP_MODE_FIELD : APP_MODE_ADMIN
+    const appModeBody =
+      isFieldTarget() || mode === APP_MODE_FIELD ? APP_MODE_FIELD : APP_MODE_ADMIN
     const { data } = await http.post('/auth/login', {
       phoneOrEmail,
       password,
       appMode: appModeBody,
+      returnTokens: useBearerAuth() || undefined,
     })
+    applySessionTokens(data)
     setUser(data.user)
     setAppMode(appModeBody)
     bootstrapped.value = true
     return data.user
   }
 
-  async function signup(name, phone, password) {
-    const { data } = await http.post('/auth/signup', { name, phone, password })
-    setUser(data.user)
-    setAppMode(APP_MODE_ADMIN)
-    bootstrapped.value = true
-    return data.user
-  }
-
   async function logout() {
+    try {
+      const { stopPushNotifications } = await import('@/services/pushNotifications')
+      await stopPushNotifications()
+    } catch {
+      /* ignore */
+    }
     try {
       await http.post('/auth/logout')
     } catch {
@@ -139,7 +150,6 @@ export const useAuthStore = defineStore('auth', () => {
     setAppMode,
     clearSession,
     login,
-    signup,
     logout,
     bootstrap,
     homeRouteName,

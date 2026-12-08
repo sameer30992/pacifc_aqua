@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { apiErrorMessage } from '@/utils/apiError'
-import { productIcon } from '@/utils/productIcon'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const trip = useTripStore()
@@ -84,7 +84,7 @@ async function confirmReturn() {
 
 <template>
   <div class="screen active plant-in">
-    <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">← {{ t('home') }}</button>
+    <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">{{ t('home') }}</button>
     <h2 class="screen-title">{{ t('plantInTitle') }}</h2>
     <p class="plant-in-hint">{{ t('plantInHint') }}</p>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
@@ -106,7 +106,7 @@ async function confirmReturn() {
             :title="l.productName"
             :aria-label="`${l.productName} ×${l.qtyLifted || 0}`"
           >
-            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <img :src="lineIcon(l)" :alt="l.productName || ''" @error="onProductIconError" />
             <b>×{{ l.qtyLifted || 0 }}</b>
           </span>
           <span v-if="!trip.lines.length" class="plant-in-none">—</span>
@@ -123,7 +123,7 @@ async function confirmReturn() {
             :title="l.productName"
             :aria-label="`${l.productName} ×${l.qtyDelivered || 0}`"
           >
-            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <img :src="lineIcon(l)" :alt="l.productName || ''" @error="onProductIconError" />
             <b>×{{ l.qtyDelivered || 0 }}</b>
           </span>
           <span v-if="!trip.lines.length" class="plant-in-none">—</span>
@@ -140,7 +140,7 @@ async function confirmReturn() {
             :title="l.productName"
             :aria-label="`${l.productName} ×${expectedFor(l)}`"
           >
-            <img :src="lineIcon(l)" :alt="l.productName || ''" />
+            <img :src="lineIcon(l)" :alt="l.productName || ''" @error="onProductIconError" />
             <b>×{{ expectedFor(l) }}</b>
           </span>
         </div>
@@ -157,7 +157,7 @@ async function confirmReturn() {
     <section v-if="hasUnsold" class="plant-in-card">
       <p class="plant-in-card-title">{{ t('returnUnsold') }}</p>
       <div v-for="l in unsoldLines" :key="l.productId" class="plant-in-return-row">
-        <img class="mobile-prod-icon" :src="lineIcon(l)" alt="" />
+        <img class="mobile-prod-icon" :src="lineIcon(l)" alt="" @error="onProductIconError" />
         <div class="plant-in-return-meta">
           <span>{{ l.productName }}</span>
           <small>{{ t('expected') }} {{ expectedFor(l) }}</small>

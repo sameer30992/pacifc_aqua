@@ -31,21 +31,27 @@ spring:
     locations: classpath:db/migration
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      # Field APK publish via /admin/app-releases (avatars stay small; APKs up to ~80MB)
+      max-file-size: 80MB
+      max-request-size: 80MB
 
 app:
   jwt:
     secret: ${APP_JWT_SECRET:pacific-aqua-dev-secret-change-me-32chars-min}
-    access-token-minutes: ${APP_JWT_ACCESS_MINUTES:480}
-    refresh-token-days: ${APP_JWT_REFRESH_DAYS:30}
+    access-token-minutes: ${APP_JWT_ACCESS_MINUTES:60}
+    refresh-token-days: ${APP_JWT_REFRESH_DAYS:14}
   cors:
-    allowed-origins: ${APP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,https://*.trycloudflare.com}
+    # https://localhost = Capacitor Android WebView origin (set APP_CORS_ORIGINS explicitly in prod)
+    allowed-origins: ${APP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:8080,https://localhost,http://localhost}
   cookie:
     secure: ${APP_COOKIE_SECURE:false}
     same-site: ${APP_COOKIE_SAME_SITE:Lax}
   upload:
     dir: ${APP_UPLOAD_DIR:./data/uploads}
+  fcm:
+    enabled: ${APP_FCM_ENABLED:false}
+    credentials-path: ${APP_FCM_CREDENTIALS:}
+    credentials-json: ${APP_FCM_CREDENTIALS_JSON:}
 
 logging:
   level:

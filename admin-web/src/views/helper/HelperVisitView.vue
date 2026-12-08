@@ -8,11 +8,12 @@ import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 import { apiErrorMessage } from '@/utils/apiError'
 import { moneyRangeError } from '@/utils/money'
-import { productIcon } from '@/utils/productIcon'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 import IosSelectField from '@/components/IosSelectField.vue'
 import PaAvatar from '@/components/PaAvatar.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -40,6 +41,7 @@ const amountPaid = ref(0)
 const remarks = ref('')
 const error = ref('')
 const saving = ref(false)
+const bootLoading = ref(true)
 let lineUid = 0
 
 const payModeOptions = [
@@ -127,6 +129,8 @@ const customerDue = computed(() =>
 const paidDisplay = computed(() => amountPaid.value)
 
 onMounted(async () => {
+  bootLoading.value = true
+  try {
   await trip.refreshFromServer()
   if (trip.state !== 'loaded') {
     openSheet(t('plantOutTitle'), t('needLoadAlert'), () => router.replace({ name: 'helper-plant-out' }))
@@ -174,6 +178,9 @@ onMounted(async () => {
   if (route.query.orderId) {
     remarks.value = `Order #${route.query.orderId}`
   }
+  } finally {
+    bootLoading.value = false
+  }
 })
 
 function inr(n) {
@@ -211,6 +218,11 @@ function formatPhone(phone) {
   if (raw.length === 10) return `${raw.slice(0, 5)} ${raw.slice(5)}`
   if (raw.length) return raw
   return '—'
+}
+
+function telHref(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  return digits ? `tel:${digits}` : ''
 }
 
 function openPicker() {
@@ -375,9 +387,11 @@ async function saveVisit() {
 <template>
   <div class="screen active visit-dense">
     <div class="visit-top">
-      <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">←</button>
+      <button type="button" class="back-link" aria-label="Back" @click="router.push({ name: 'helper-home' })"></button>
       <h2 class="screen-title">{{ t('newVisitTitle') }}</h2>
     </div>
+    <FieldSkeleton v-if="bootLoading" variant="visit-boot" />
+    <template v-else>
     <p v-if="error" class="form-banner-error" role="alert">{{ error }}</p>
 
     <div v-if="showCustomerSearch" class="visit-customer-search" :class="{ 'is-open': showSuggestions }">
@@ -431,11 +445,27 @@ async function saveVisit() {
           :address="displayCustomer.cityArea"
           :card-no="displayCustomer.cardNo"
           :balance="displayCustomer.outstanding"
-          size="md"
+          size="lg"
         />
         <div class="deliver-party-text">
           <strong>{{ displayCustomer.name }}</strong>
-          <span class="visit-selected-phone">{{ formatPhone(displayCustomer.phone) }}</span>
+          <a
+            v-if="telHref(displayCustomer.phone)"
+            class="phone-call-pill"
+            :href="telHref(displayCustomer.phone)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M6.6 3.8h2.3l1.1 3.2-1.5 1.5a13.2 13.2 0 0 0 5.5 5.5l1.5-1.5 3.2 1.1v2.3a1.7 1.7 0 0 1-1.7 1.7A15.2 15.2 0 0 1 4.9 5.5 1.7 1.7 0 0 1 6.6 3.8Z"
+              />
+            </svg>
+            {{ formatPhone(displayCustomer.phone) }}
+          </a>
           <small>
             {{ t('moneyDue') }}
             <b class="warn">{{ inr(customerDue) }}</b>
@@ -446,39 +476,50 @@ async function saveVisit() {
       </div>
     </div>
 
-    <div class="list-card field-products" style="padding: 0.75rem">
-      <label style="margin: 0">{{ t('products') || 'Products' }}</label>
+    <div class="list-card field-products">
+      <div class="dm-head">
+        <label style="margin: 0">{{ t('productsDiyaMila') }}</label>
+      </div>
 
-      <div v-for="line in lines" :key="line.uid" class="dm-row field-prod-line">
+      <div v-if="lines.length" class="dm-cols visit-dm-cols" aria-hidden="true">
+        <span class="dm-col-label dm-col-prod"><strong>Product</strong></span>
+        <span class="dm-col-label" v-html="t('diyaLabel')" />
+        <span class="dm-col-label" v-html="t('milaLabel')" />
+        <span class="dm-col-del" />
+      </div>
+
+      <div
+        v-for="line in lines"
+        :key="line.uid"
+        class="dm-row field-prod-line visit-prod-line"
+      >
         <div class="dm-prod">
           <span class="dm-prod-media">
-            <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
+            <img class="mobile-prod-icon" :src="productIcon(line)" alt="" @error="onProductIconError" />
           </span>
           <span class="dm-prod-name">
             <strong>{{ line.name }}</strong>
             <small class="muted">₹{{ line.rate }}</small>
-            <span v-if="allowsEmpty(line)" class="visit-empty-inline">
-              <span class="muted">Empty</span>
-              <span class="h-stepper visit-empty-stepper" aria-label="Empty qty">
-                <button type="button" aria-label="Decrease empty" @click="adjust(line, 'qtyMila', -1)">−</button>
-                <strong class="stepper-val">{{ line.qtyMila }}</strong>
-                <button type="button" aria-label="Increase empty" @click="adjust(line, 'qtyMila', 1)">+</button>
-              </span>
-            </span>
           </span>
         </div>
-        <div class="stepper" aria-label="Quantity">
-          <button type="button" aria-label="Decrease qty" @click="adjust(line, 'qtyDiya', -1)">−</button>
+        <div class="stepper" aria-label="Given qty">
+          <button type="button" aria-label="Decrease given" @click="adjust(line, 'qtyDiya', -1)">−</button>
           <strong class="stepper-val">{{ line.qtyDiya }}</strong>
           <button
             type="button"
-            aria-label="Increase qty"
+            aria-label="Increase given"
             :disabled="!canIncreaseGiven(line)"
             @click="adjust(line, 'qtyDiya', 1)"
           >
             +
           </button>
         </div>
+        <div v-if="allowsEmpty(line)" class="stepper" aria-label="Empty qty">
+          <button type="button" aria-label="Decrease empty" @click="adjust(line, 'qtyMila', -1)">−</button>
+          <strong class="stepper-val">{{ line.qtyMila }}</strong>
+          <button type="button" aria-label="Increase empty" @click="adjust(line, 'qtyMila', 1)">+</button>
+        </div>
+        <span v-else class="dm-empty-na" title="Empty return only for jars">—</span>
         <button
           type="button"
           class="line-remove"
@@ -499,7 +540,7 @@ async function saveVisit() {
         </button>
       </div>
 
-      <p v-if="!lines.length" class="muted" style="text-align: center; padding: 0.75rem 0 0.25rem">
+      <p v-if="!lines.length" class="muted add-bill-empty">
         {{ t('noProductsYet') }}
       </p>
 
@@ -586,7 +627,7 @@ async function saveVisit() {
             :disabled="!canPickProduct(p)"
             @click="pickProduct(p)"
           >
-            <img :src="productIcon(p)" alt="" />
+            <img :src="productIcon(p)" alt="" @error="onProductIconError" />
             <strong>{{ p.name }}</strong>
             <span>₹{{ p.defaultRate ?? p.rate }} · {{ pickerStockLabel(p) }}</span>
           </button>
@@ -600,5 +641,6 @@ async function saveVisit() {
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>

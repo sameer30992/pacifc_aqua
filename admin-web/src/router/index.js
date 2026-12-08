@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { isFieldTarget } from '@/utils/appTarget'
 import {
   APP_MODE_ADMIN,
   APP_MODE_FIELD,
@@ -16,9 +17,7 @@ const routes = [
   },
   {
     path: '/signup',
-    name: 'signup',
-    component: () => import('@/views/SignupView.vue'),
-    meta: { public: true },
+    redirect: { name: 'login' },
   },
   {
     path: '/',
@@ -119,6 +118,12 @@ const routes = [
         meta: { tab: 'orders' },
       },
       {
+        path: 'orders/new',
+        name: 'helper-order-form',
+        component: () => import('@/views/helper/HelperOrderFormView.vue'),
+        meta: { hideNav: true },
+      },
+      {
         path: 'customers',
         name: 'helper-customers',
         component: () => import('@/views/helper/HelperCustomersView.vue'),
@@ -177,12 +182,16 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 
-  if ((to.name === 'login' || to.name === 'signup') && auth.isLoggedIn) {
+  if (to.name === 'login' && auth.isLoggedIn) {
     return { name: auth.homeRouteName() }
   }
 
   const shell = to.matched.find((r) => r.meta?.shell)?.meta?.shell
   if (shell === 'admin') {
+    if (isFieldTarget()) {
+      auth.setAppMode(APP_MODE_FIELD)
+      return { name: 'helper-home' }
+    }
     if (!canUseAdminWeb(auth.role)) {
       auth.setAppMode(APP_MODE_FIELD)
       return { name: 'helper-home' }

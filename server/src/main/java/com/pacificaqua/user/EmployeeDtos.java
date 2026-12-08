@@ -32,5 +32,5 @@ public final class EmployeeDtos {
 
   /** Admin sets a new password — no current password required. */
   public record ResetPasswordRequest(
-      @NotBlank @Size(min = 6, max = 72) String password) {}
+      @NotBlank @Size(min = 8, max = 72) String password) {}
 }

@@ -75,8 +75,8 @@ public class EmployeeService {
       throw ApiException.conflict("Email already registered");
     }
     String raw = req.password() == null ? "" : req.password().trim();
-    if (raw.length() < 6) {
-      throw ApiException.badRequest("Password must be at least 6 characters");
+    if (raw.length() < 8) {
+      throw ApiException.badRequest("Password must be at least 8 characters");
     }
     User user = new User();
     apply(user, req);
@@ -107,8 +107,8 @@ public class EmployeeService {
     apply(user, req);
     if (req.password() != null && !req.password().isBlank()) {
       String raw = req.password().trim();
-      if (raw.length() < 6) {
-        throw ApiException.badRequest("Password must be at least 6 characters");
+      if (raw.length() < 8) {
+        throw ApiException.badRequest("Password must be at least 8 characters");
       }
       user.setPasswordHash(encoder.encode(raw));
     }
@@ -122,8 +122,8 @@ public class EmployeeService {
     User user = users.findById(id).orElseThrow(() -> ApiException.notFound("Employee not found"));
     rbac.requireCanManageUser(id, user.getRole());
     String raw = newPassword == null ? "" : newPassword.trim();
-    if (raw.length() < 6) {
-      throw ApiException.badRequest("Password must be at least 6 characters");
+    if (raw.length() < 8) {
+      throw ApiException.badRequest("Password must be at least 8 characters");
     }
     user.setPasswordHash(encoder.encode(raw));
     return toDto(users.save(user));
@@ -156,7 +156,8 @@ public class EmployeeService {
     }
     user.setEmail(email);
     user.setRole(req.role());
-    user.setAvatarPath(avatars.persist(req.avatarPath()));
+    String previous = user.getAvatarPath();
+    user.setAvatarPath(avatars.persist(req.avatarPath(), previous));
   }
 
   private EmployeeResponse toDto(User u) {

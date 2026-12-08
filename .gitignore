@@ -11,11 +11,26 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.field
 server/target/
 server/data/
 *.class
 .mvn/
 admin-web/dist/
+admin-web/android/.gradle/
+admin-web/android/app/build/
+admin-web/android/build/
+admin-web/android/local.properties
+admin-web/android/captures/
 data/
 
 docs/transcripts/*.wav
+
+# Firebase / FCM secrets (never commit)
+secrets/**
+!secrets/.gitkeep
+admin-web/android/app/google-services.json
+
+# Built APKs (distribute via server self-update / Drive)
+*.apk
+PacificAqua-Field-debug.apk

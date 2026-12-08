@@ -2,12 +2,19 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { isFieldTarget } from './utils/appTarget'
+import { applyNativeChrome } from './utils/nativeChrome'
 import './styles/admin.css'
 import './styles/vue-shell.css'
 import './styles/field-app.css'
 
 // Ensure body keeps mockup admin class after mount
 document.body.classList.add('admin-app')
+if (isFieldTarget()) {
+  document.body.classList.add('field-target')
+  document.title = 'Pacific Aqua — Field'
+  applyNativeChrome()
+}
 
 /** Open native date picker when clicking anywhere on the field (not only the icon). */
 document.addEventListener(

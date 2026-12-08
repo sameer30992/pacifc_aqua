@@ -22,6 +22,8 @@ export const useOrdersInboxStore = defineStore('ordersInbox', () => {
   const seenIds = ref(new Set())
   const loading = ref(false)
   const lastError = ref('')
+  /** Last cancel event for toast (HelperLayout watches). */
+  const lastCancelEvent = ref(null)
 
   const visible = computed(() =>
     orders.value.filter((o) => !dismissed.value.has(String(o.id))),
@@ -70,14 +72,32 @@ export const useOrdersInboxStore = defineStore('ordersInbox', () => {
       id: evt.orderId,
       customerId: evt.customerId,
       customerName: evt.customerName,
+      customerAvatarPath: evt.customerAvatarPath || '',
       scheduledAt: evt.scheduledAt,
       deliveryAddress: evt.deliveryAddress,
       mapLink: evt.mapLink,
       createdAt: evt.createdAt,
       status: 'PENDING',
-      lines: [],
+      lines: Array.isArray(evt.lines) ? evt.lines : [],
     })
     seenIds.value.delete(String(evt.orderId))
+    // Pull full order (icons / phone / due) without waiting for poll.
+    refresh().catch(() => {})
+  }
+
+  function onCancelledEvent(evt) {
+    if (!evt?.orderId) return
+    const id = String(evt.orderId)
+    orders.value = orders.value.filter((o) => String(o.id) !== id)
+    seenIds.value.delete(id)
+    lastCancelEvent.value = {
+      orderId: evt.orderId,
+      customerName: evt.customerName || 'Customer',
+      customerAvatarPath: evt.customerAvatarPath || '',
+      deliveryAddress: evt.deliveryAddress || '',
+      at: Date.now(),
+    }
+    refresh().catch(() => {})
   }
 
   return {
@@ -87,10 +107,12 @@ export const useOrdersInboxStore = defineStore('ordersInbox', () => {
     latestUnread,
     loading,
     lastError,
+    lastCancelEvent,
     refresh,
     markSeen,
     dismiss,
     onCreatedEvent,
+    onCancelledEvent,
     upsertOrder,
   }
 })

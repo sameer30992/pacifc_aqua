@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorMessage } from '@/utils/apiError'
+import { isFieldTarget } from '@/utils/appTarget'
 import {
   APP_MODE_ADMIN,
   APP_MODE_FIELD,
@@ -14,11 +15,16 @@ const auth = useAuthStore()
 const router = useRouter()
 const phoneOrEmail = ref('')
 const password = ref('')
-const appMode = ref(APP_MODE_ADMIN)
+const fieldOnly = isFieldTarget()
+const appMode = ref(fieldOnly ? APP_MODE_FIELD : APP_MODE_ADMIN)
 const error = ref('')
 const loading = ref(false)
 
 onMounted(() => {
+  if (fieldOnly) {
+    appMode.value = APP_MODE_FIELD
+    return
+  }
   const ua = navigator.userAgent || ''
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
   appMode.value = mobile ? APP_MODE_FIELD : APP_MODE_ADMIN
@@ -84,9 +90,9 @@ async function submit() {
           height="64"
         />
         <h1>Pacific Aqua</h1>
-        <p class="muted">Sign in to continue</p>
+        <p class="muted">{{ fieldOnly ? 'Field staff · sign in' : 'Sign in to continue' }}</p>
       </div>
-      <div class="form-field">
+      <div v-if="!fieldOnly" class="form-field">
         <label for="appMode">Open as</label>
         <select id="appMode" v-model="appMode">
           <option :value="APP_MODE_FIELD">Field app</option>
@@ -114,8 +120,7 @@ async function submit() {
         {{ loading ? 'Signing in…' : 'Login' }}
       </button>
       <p v-if="appMode === APP_MODE_ADMIN" class="muted login-hint">
-        No account?
-        <router-link :to="{ name: 'signup' }">Sign up</router-link>
+        Need an account? Ask an admin to create one in Employees.
       </p>
     </form>
   </div>

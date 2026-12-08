@@ -1,0 +1,22 @@
+# Oracle Free Tier memory caps — use with prod compose on the VM:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml up -d --build
+services:
+  mysql:
+    command:
+      [
+        "--character-set-server=utf8mb4",
+        "--collation-server=utf8mb4_unicode_ci",
+        "--innodb-buffer-pool-size=192M",
+        "--innodb-buffer-pool-instances=1",
+        "--performance-schema=OFF",
+        "--slow-query-log=ON",
+        "--long-query-time=1",
+        "--log-queries-not-using-indexes=OFF",
+      ]
+    mem_limit: 384m
+  api:
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65.0 -Xms160m -Xmx360m"
+    mem_limit: 512m
+  web:
+    mem_limit: 128m

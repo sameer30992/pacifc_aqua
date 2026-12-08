@@ -3,6 +3,7 @@ package com.pacificaqua.order;
 import com.pacificaqua.auth.SecurityUtils;
 import com.pacificaqua.common.ApiException;
 import com.pacificaqua.common.MoneyLimits;
+import com.pacificaqua.device.FcmPushService;
 import com.pacificaqua.domain.Customer;
 import com.pacificaqua.domain.Order;
 import com.pacificaqua.domain.OrderLine;
@@ -13,6 +14,7 @@ import com.pacificaqua.domain.enums.OrderStatus;
 import com.pacificaqua.domain.enums.PaymentMode;
 import com.pacificaqua.order.OrderDtos.*;
 import com.pacificaqua.repo.*;
+import com.pacificaqua.rolling.RollingService;
 import com.pacificaqua.visit.VisitDtos.CreateVisitRequest;
 import com.pacificaqua.visit.VisitDtos.VisitResponse;
 import com.pacificaqua.visit.VisitService;
@@ -29,12 +31,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OrderService {
+  private static final Logger log = LoggerFactory.getLogger(OrderService.class);
   private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
 
   private final OrderRepository orders;
@@ -43,7 +48,9 @@ public class OrderService {
   private final ProductRepository products;
   private final VisitRepository visits;
   private final VisitService visitService;
+  private final RollingService rollingService;
   private final SimpMessagingTemplate messaging;
+  private final FcmPushService fcmPush;
 
   public OrderService(
       OrderRepository orders,
@@ -52,14 +59,18 @@ public class OrderService {
       ProductRepository products,
       VisitRepository visits,
       VisitService visitService,
-      SimpMessagingTemplate messaging) {
+      RollingService rollingService,
+      SimpMessagingTemplate messaging,
+      FcmPushService fcmPush) {
     this.orders = orders;
     this.customers = customers;
     this.users = users;
     this.products = products;
     this.visits = visits;
     this.visitService = visitService;
+    this.rollingService = rollingService;
     this.messaging = messaging;
+    this.fcmPush = fcmPush;
   }
 
   @Transactional(readOnly = true)
@@ -94,6 +105,11 @@ public class OrderService {
     } else if (date != null) {
       from = date.atStartOfDay(ZONE).toInstant();
       to = date.plusDays(1).atStartOfDay(ZONE).toInstant();
+    } else if (customerId == null) {
+      // Default window when desk opens Orders with no filters — avoid full history.
+      LocalDate today = LocalDate.now(ZONE);
+      from = today.minusDays(30).atStartOfDay(ZONE).toInstant();
+      to = today.plusDays(1).atStartOfDay(ZONE).toInstant();
     }
 
     return toDtoList(orders.search(status, helperId, customerId, onlyUnassigned, from, to));
@@ -158,6 +174,39 @@ public class OrderService {
     return dto;
   }
 
+  /** Field mid-rolling order — always assigned to the caller; no self-push. */
+  @Transactional
+  public OrderResponse createField(FieldCreateOrderRequest req) {
+    Long me = SecurityUtils.requireUser().getId();
+    customers.findById(req.customerId()).orElseThrow(() -> ApiException.notFound("Customer not found"));
+    requireScheduledNotPast(req.scheduledAt());
+    if (req.lines() == null || req.lines().isEmpty()) {
+      throw ApiException.badRequest("Add at least one product");
+    }
+
+    Order order = new Order();
+    order.setCustomerId(req.customerId());
+    order.setHelperId(me);
+    order.setPriority(OrderPriority.NORMAL);
+    order.setExpectedHours(null);
+    order.setScheduledAt(req.scheduledAt());
+    order.setDeliveryAddress(blankToNull(req.deliveryAddress()));
+    order.setMapLink(blankToNull(req.mapLink()));
+    order.setNotes(blankToNull(req.notes()));
+    order.setAdvancePaid(BigDecimal.ZERO);
+    order.setAdvancePaymentMode(null);
+    order.setStatus(OrderStatus.PENDING);
+    order.setCreatedBy(me);
+    applyLines(order, req.lines());
+
+    Order saved = orders.save(order);
+    // Only mutate today's rolling queue. Future-day orders stay off rolling until admin assigns.
+    if (req.rollingId() != null && isScheduledToday(req.scheduledAt())) {
+      rollingService.insertCustomerStop(req.rollingId(), req.customerId(), req.activeInsertIndex());
+    }
+    return toDto(saved);
+  }
+
   @Transactional
   public OrderResponse update(Long id, CreateOrderRequest req) {
     Order order = orders.findById(id).orElseThrow(() -> ApiException.notFound("Order not found"));
@@ -218,8 +267,29 @@ public class OrderService {
   @Transactional
   public OrderResponse cancel(Long id) {
     Order order = orders.findById(id).orElseThrow(() -> ApiException.notFound("Order not found"));
+    if (order.getStatus() == OrderStatus.DELIVERED) {
+      throw ApiException.badRequest("Cannot cancel a delivered order");
+    }
+    if (order.getStatus() == OrderStatus.CANCELLED) {
+      return toDto(order);
+    }
+    Long previousHelper = order.getHelperId();
+    Long customerId = order.getCustomerId();
+    Instant scheduledAt = order.getScheduledAt() != null ? order.getScheduledAt() : order.getCreatedAt();
+    LocalDate day =
+        scheduledAt == null
+            ? LocalDate.now(ZONE)
+            : scheduledAt.atZone(ZONE).toLocalDate();
+
     order.setStatus(OrderStatus.CANCELLED);
-    return toDto(orders.save(order));
+    Order saved = orders.save(order);
+    rollingService.pruneCustomerStopsIfNoPendingOrders(customerId, day);
+
+    OrderResponse dto = toDto(saved);
+    if (previousHelper != null) {
+      notifyHelperCancelled(dto, previousHelper);
+    }
+    return dto;
   }
 
   @Transactional
@@ -255,6 +325,12 @@ public class OrderService {
     if (scheduledAt.isBefore(startOfToday)) {
       throw ApiException.badRequest("Order date cannot be in the past · pick today or a future date");
     }
+  }
+
+  private boolean isScheduledToday(Instant scheduledAt) {
+    if (scheduledAt == null) return false;
+    LocalDate day = scheduledAt.atZone(ZONE).toLocalDate();
+    return day.equals(LocalDate.now(ZONE));
   }
 
   private BigDecimal normalizeAdvanceAmount(BigDecimal raw) {
@@ -301,16 +377,53 @@ public class OrderService {
 
   private void notifyHelper(OrderResponse dto) {
     if (dto.helperId() == null) return;
-    OrderCreatedEvent event = new OrderCreatedEvent(
-        "ORDER_CREATED",
-        dto.id(),
-        dto.customerId(),
-        dto.customerName(),
-        dto.scheduledAt(),
-        dto.deliveryAddress(),
-        dto.mapLink(),
-        dto.createdAt());
-    messaging.convertAndSend("/topic/helpers/" + dto.helperId() + "/orders", event);
+    try {
+      OrderCreatedEvent event =
+          new OrderCreatedEvent(
+              "ORDER_CREATED",
+              dto.id(),
+              dto.customerId(),
+              dto.customerName(),
+              dto.customerAvatarPath(),
+              dto.scheduledAt(),
+              dto.deliveryAddress(),
+              dto.mapLink(),
+              dto.createdAt(),
+              dto.lines() == null ? List.of() : dto.lines());
+      messaging.convertAndSend("/topic/helpers/" + dto.helperId() + "/orders", event);
+      fcmPush.sendNewOrder(dto);
+    } catch (Exception e) {
+      // Assign/create must succeed even if STOMP/FCM notify fails.
+      log.warn(
+          "Order notify failed orderId={} helperId={}: {}",
+          dto.id(),
+          dto.helperId(),
+          e.toString());
+    }
+  }
+
+  private void notifyHelperCancelled(OrderResponse dto, Long helperId) {
+    if (helperId == null) return;
+    try {
+      OrderCancelledEvent event =
+          new OrderCancelledEvent(
+              "ORDER_CANCELLED",
+              dto.id(),
+              dto.customerId(),
+              dto.customerName(),
+              dto.customerAvatarPath(),
+              dto.scheduledAt(),
+              dto.deliveryAddress(),
+              Instant.now());
+      messaging.convertAndSend("/topic/helpers/" + helperId + "/orders", event);
+      fcmPush.sendOrderCancelled(dto, helperId);
+    } catch (Exception e) {
+      log.warn(
+          "Order cancel notify failed orderId={} helperId={}: {}",
+          dto.id(),
+          helperId,
+          e.toString());
+    }
   }
 
   private List<OrderResponse> toDtoList(List<Order> list) {
@@ -355,7 +468,8 @@ public class OrderService {
         .map(l -> {
           Product product = productById.get(l.getProductId());
           String name = product != null ? product.getName() : "?";
-          return new OrderLineResponse(l.getProductId(), name, l.getQty());
+          String imagePath = product != null ? product.getImagePath() : null;
+          return new OrderLineResponse(l.getProductId(), name, l.getQty(), imagePath);
         })
         .toList();
     return new OrderResponse(

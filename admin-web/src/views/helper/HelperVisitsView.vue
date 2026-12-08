@@ -5,6 +5,7 @@ import http from '@/api/http'
 import CustomerSuggestField from '@/components/CustomerSuggestField.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import ProductQtyPills from '@/components/ProductQtyPills.vue'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 
@@ -197,6 +198,7 @@ onMounted(async () => {
     </div>
 
     <div class="list-card">
+      <FieldSkeleton v-if="loading && !rows.length" variant="visit-row" :count="5" />
       <button
         v-for="v in rows"
         :key="v.id"

@@ -11,8 +11,9 @@
 		-Server
 	}
 
-	# API + WebSocket → Spring (same origin; never expose :8080 publicly)
-	@api path /auth* /dashboard* /visits* /billing* /orders* /customers* /products* /employees* /plant-trips* /rollings* /uploads* /ws*
+	# API + WebSocket → Spring (same origin; never expose :8080 publicly).
+	# Only /admin/media* is an API — /admin/* SPA routes must fall through to index.html.
+	@api path /auth* /dashboard* /visits* /billing* /orders* /customers* /products* /employees* /plant-trips* /rollings* /uploads* /devices* /app* /admin/media* /admin/app-releases* /ws*
 	handle @api {
 		reverse_proxy api:8080
 	}

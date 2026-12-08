@@ -106,6 +106,8 @@ public class VisitService {
       query = query.substring(1).trim();
       if (query.isEmpty()) query = null;
     }
+    int pageNo = Math.max(page, 0);
+    int pageSize = Math.min(Math.max(size, 1), 100);
     Page<Visit> result =
         visits.search(
             fromTs,
@@ -116,9 +118,14 @@ public class VisitService {
             scopedHelperId,
             tripId,
             productId,
-            PageRequest.of(page, size));
+            PageRequest.of(pageNo, pageSize));
+    List<Visit> content = result.getContent();
+    // Touch lines once in this session to avoid per-visit lazy queries in toDto.
+    for (Visit v : content) {
+      v.getLines().size();
+    }
     return new PageResponse<>(
-        toDtoList(result.getContent()),
+        toDtoList(content),
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),

@@ -44,7 +44,7 @@ onMounted(async () => {
   try {
     await Promise.all([
       customersStore.ensureLoaded(),
-      helpersStore.ensureLoaded(),
+      helpersStore.ensureLoaded({ force: true }),
     ])
     const [{ data }, rollingRes] = await Promise.all([
       http.get('/dashboard/summary'),

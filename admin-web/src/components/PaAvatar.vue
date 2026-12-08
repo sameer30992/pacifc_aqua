@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { avatarTone, customerInitials, resolvePhotoUrl } from '@/utils/avatar'
 
 const props = defineProps({
@@ -12,10 +12,22 @@ const props = defineProps({
   title: { type: String, default: undefined },
 })
 
-const photoUrl = computed(() => resolvePhotoUrl(props.photo))
+const photoBroken = ref(false)
+const photoUrl = computed(() => (photoBroken.value ? '' : resolvePhotoUrl(props.photo)))
 const initials = computed(() => customerInitials(props.name))
 const tone = computed(() => avatarTone(props.name))
 const showUserFallback = computed(() => !photoUrl.value && props.kind === 'user')
+
+watch(
+  () => props.photo,
+  () => {
+    photoBroken.value = false
+  },
+)
+
+function onPhotoError() {
+  photoBroken.value = true
+}
 </script>
 
 <template>
@@ -28,7 +40,7 @@ const showUserFallback = computed(() => !photoUrl.value && props.kind === 'user'
     ]"
     :title="title === undefined ? name : title"
   >
-    <img v-if="photoUrl" :src="photoUrl" alt="" />
+    <img v-if="photoUrl" :src="photoUrl" alt="" @error="onPhotoError" />
     <img v-else-if="showUserFallback" src="/assets/brand/user-avatar.svg" alt="" />
     <template v-else>{{ initials }}</template>
   </span>

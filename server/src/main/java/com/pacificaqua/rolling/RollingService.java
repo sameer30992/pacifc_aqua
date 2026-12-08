@@ -154,6 +154,106 @@ public class RollingService {
     return toDetail(r, today());
   }
 
+  /**
+   * Insert or move a customer among still-to-visit stops. Completed (visited today) stays locked
+   * at the front of the queue.
+   */
+  @Transactional
+  public RollingDetailResponse insertCustomerStop(
+      Long rollingId, Long customerId, Integer activeInsertIndex) {
+    requireDeskOrField();
+    Rolling r = requireRolling(rollingId);
+    if (!r.isActive()) {
+      throw ApiException.badRequest("Rolling is inactive");
+    }
+    UserPrincipal me = SecurityUtils.requireUser();
+    if (me.getRole() == UserRole.HELPER) {
+      assertCrewMember(r, me.getId());
+    }
+    customers.findById(customerId).orElseThrow(() -> ApiException.notFound("Customer not found"));
+
+    LocalDate day = today();
+    Set<Long> visited = visitedCustomerIds(rollingId, day);
+    if (visited.contains(customerId)) {
+      throw ApiException.badRequest("Customer already visited on this rolling today");
+    }
+
+    List<RollingStop> all = stops.findByRollingIdOrderBySortOrderAscIdAsc(rollingId);
+    List<RollingStop> done = new ArrayList<>();
+    List<RollingStop> active = new ArrayList<>();
+    RollingStop existing = null;
+    for (RollingStop s : all) {
+      if (Objects.equals(s.getCustomerId(), customerId)) {
+        existing = s;
+        continue;
+      }
+      if (visited.contains(s.getCustomerId())) {
+        done.add(s);
+      } else {
+        active.add(s);
+      }
+    }
+
+    RollingStop target = existing;
+    if (target == null) {
+      target = new RollingStop();
+      target.setRollingId(rollingId);
+      target.setCustomerId(customerId);
+    }
+
+    int idx =
+        activeInsertIndex == null
+            ? active.size()
+            : Math.max(0, Math.min(active.size(), activeInsertIndex));
+    active.add(idx, target);
+
+    int i = 0;
+    for (RollingStop s : done) {
+      s.setSortOrder(i++);
+      stops.save(s);
+    }
+    for (RollingStop s : active) {
+      s.setSortOrder(i++);
+      stops.save(s);
+    }
+    return toDetail(r, day);
+  }
+
+  /**
+   * After an order is cancelled: if the customer has no other pending/delayed orders that day,
+   * remove their stops from active rollings and renumber queues.
+   */
+  @Transactional
+  public int pruneCustomerStopsIfNoPendingOrders(Long customerId, LocalDate day) {
+    if (customerId == null || day == null) return 0;
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    List<Order> remaining = new ArrayList<>();
+    remaining.addAll(orders.search(OrderStatus.PENDING, null, customerId, false, from, to));
+    remaining.addAll(orders.search(OrderStatus.DELAYED, null, customerId, false, from, to));
+    if (!remaining.isEmpty()) {
+      return 0;
+    }
+
+    List<RollingStop> toRemove = stops.findActiveStopsForCustomer(customerId);
+    if (toRemove.isEmpty()) return 0;
+
+    Set<Long> rollingIds = new LinkedHashSet<>();
+    for (RollingStop s : toRemove) {
+      rollingIds.add(s.getRollingId());
+      stops.delete(s);
+    }
+    for (Long rollingId : rollingIds) {
+      List<RollingStop> queue = stops.findByRollingIdOrderBySortOrderAscIdAsc(rollingId);
+      int i = 0;
+      for (RollingStop s : queue) {
+        s.setSortOrder(i++);
+        stops.save(s);
+      }
+    }
+    return toRemove.size();
+  }
+
   @Transactional
   public SessionResponse loadSession(Long rollingId, LoadSessionRequest req) {
     UserPrincipal me = SecurityUtils.requireUser();
@@ -321,7 +421,11 @@ public class RollingService {
     return toSession(sessions.save(session));
   }
 
-  /** Open LOADED session for a crew member today, if any. */
+  /**
+   * Open LOADED van session for a crew member, if any.
+   * Must match {@link #nextStopForMe()} so the field app can sell against the same
+   * session it shows as loaded (not only a same-calendar-day session_date row).
+   */
   @Transactional(readOnly = true)
   public Optional<RollingSession> findOpenSessionForUser(Long userId) {
     LocalDate day = today();
@@ -331,9 +435,8 @@ public class RollingService {
     if (crew == null) return Optional.empty();
     Rolling rolling = rollings.findById(crew.getRollingId()).orElse(null);
     if (rolling == null || !rolling.isActive()) return Optional.empty();
-    return sessions
-        .findByRollingIdAndSessionDate(crew.getRollingId(), day)
-        .filter(s -> s.getStatus() == RollingSessionStatus.LOADED);
+    return sessions.findFirstByRollingIdAndStatusOrderByStartedAtDesc(
+        crew.getRollingId(), RollingSessionStatus.LOADED);
   }
 
   @Transactional(readOnly = true)
@@ -644,11 +747,50 @@ public class RollingService {
   }
 
   private RollingDetailResponse toDetail(Rolling r, LocalDate day) {
-    List<RollingStop> queue = stops.findByRollingIdOrderBySortOrderAscIdAsc(r.getId());
+    List<RollingStop> raw = stops.findByRollingIdOrderBySortOrderAscIdAsc(r.getId());
     Set<Long> visited = visitedCustomerIds(r.getId(), day);
-    List<StopResponse> stopDtos = new ArrayList<>();
-    for (RollingStop s : queue) {
-      Customer c = customers.findById(s.getCustomerId()).orElse(null);
+    Set<Long> customerIds = new LinkedHashSet<>();
+    for (RollingStop s : raw) {
+      if (s.getCustomerId() != null) customerIds.add(s.getCustomerId());
+    }
+
+    Map<Long, Customer> customerById = new HashMap<>();
+    for (Customer c : customers.findAllById(customerIds)) customerById.put(c.getId(), c);
+
+    Map<Long, List<CustomerDailyLine>> dailyByCustomer = new HashMap<>();
+    if (!customerIds.isEmpty()) {
+      for (CustomerDailyLine d : dailyLines.findByCustomerIdInOrderByIdAsc(customerIds)) {
+        dailyByCustomer.computeIfAbsent(d.getCustomerId(), k -> new ArrayList<>()).add(d);
+      }
+    }
+
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    Map<Long, List<Order>> ordersByCustomer = new HashMap<>();
+    List<Order> dayOrders = new ArrayList<>();
+    dayOrders.addAll(orders.search(OrderStatus.PENDING, null, null, false, from, to));
+    dayOrders.addAll(orders.search(OrderStatus.DELAYED, null, null, false, from, to));
+    for (Order o : dayOrders) {
+      if (o.getCustomerId() == null || !customerIds.contains(o.getCustomerId())) continue;
+      ordersByCustomer.computeIfAbsent(o.getCustomerId(), k -> new ArrayList<>()).add(o);
+    }
+
+    Set<Long> productIds = new HashSet<>();
+    for (List<CustomerDailyLine> lines : dailyByCustomer.values()) {
+      for (CustomerDailyLine d : lines) productIds.add(d.getProductId());
+    }
+    for (List<Order> list : ordersByCustomer.values()) {
+      for (Order o : list) {
+        if (o.getLines() == null) continue;
+        for (OrderLine ol : o.getLines()) productIds.add(ol.getProductId());
+      }
+    }
+    Map<Long, String> productNames = new HashMap<>();
+    for (Product p : products.findAllById(productIds)) productNames.put(p.getId(), p.getName());
+
+    List<StopResponse> stopDtos = new ArrayList<>(raw.size());
+    for (RollingStop s : raw) {
+      Customer c = customerById.get(s.getCustomerId());
       stopDtos.add(
           new StopResponse(
               s.getId(),
@@ -659,8 +801,11 @@ public class RollingService {
               c == null ? null : c.getCityArea(),
               c == null ? null : c.getCardNo(),
               s.getSortOrder(),
-              standingDaily(s.getCustomerId()),
-              effectiveProducts(s.getCustomerId(), day),
+              standingDailyCached(dailyByCustomer.getOrDefault(s.getCustomerId(), List.of()), productNames),
+              effectiveProductsCached(
+                  dailyByCustomer.getOrDefault(s.getCustomerId(), List.of()),
+                  ordersByCustomer.getOrDefault(s.getCustomerId(), List.of()),
+                  productNames),
               visited.contains(s.getCustomerId())));
     }
     RollingSession session = sessions.findByRollingIdAndSessionDate(r.getId(), day).orElse(null);
@@ -674,6 +819,42 @@ public class RollingService {
         toCrew(r.getId(), day),
         stopDtos,
         session == null ? null : toSession(session));
+  }
+
+  private List<DailyLineResponse> standingDailyCached(
+      List<CustomerDailyLine> lines, Map<Long, String> productNames) {
+    return lines.stream()
+        .map(
+            d ->
+                new DailyLineResponse(
+                    d.getProductId(),
+                    productNames.getOrDefault(d.getProductId(), "#" + d.getProductId()),
+                    d.getQty()))
+        .toList();
+  }
+
+  private List<DailyLineResponse> effectiveProductsCached(
+      List<CustomerDailyLine> standing,
+      List<Order> dayOrders,
+      Map<Long, String> productNames) {
+    Map<Long, Integer> qty = new LinkedHashMap<>();
+    for (CustomerDailyLine d : standing) {
+      qty.merge(d.getProductId(), d.getQty(), Integer::sum);
+    }
+    for (Order o : dayOrders) {
+      if (o.getLines() == null) continue;
+      for (OrderLine ol : o.getLines()) {
+        qty.merge(ol.getProductId(), ol.getQty(), Integer::sum);
+      }
+    }
+    return qty.entrySet().stream()
+        .map(
+            e ->
+                new DailyLineResponse(
+                    e.getKey(),
+                    productNames.getOrDefault(e.getKey(), "#" + e.getKey()),
+                    e.getValue()))
+        .toList();
   }
 
   private SessionResponse toSession(RollingSession s) {

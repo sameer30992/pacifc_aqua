@@ -1,3 +1,7 @@
+import { resolveMediaUrl } from '@/utils/mediaUrl'
+
+export const PRODUCT_ICON_FALLBACK = '/assets/products/icon-jar-20l.png'
+
 /** Infer catalog icon from product name when imagePath is missing. */
 function iconFromName(name) {
   const n = String(name || '').toLowerCase()
@@ -15,8 +19,16 @@ function iconFromName(name) {
 /** Product thumbnail path with jar fallback (matches admin bill/order widgets). */
 export function productIcon(p) {
   if (p?.imagePath) {
-    return p.imagePath.startsWith('/') ? p.imagePath : `/${p.imagePath}`
+    return resolveMediaUrl(p.imagePath.startsWith('/') ? p.imagePath : `/${p.imagePath}`)
   }
   const inferred = iconFromName(p?.productName || p?.name || p?.label)
-  return inferred || '/assets/products/icon-jar-20l.png'
+  return inferred || PRODUCT_ICON_FALLBACK
+}
+
+/** `<img @error="onProductIconError">` — swap to bundled jar if upload/CDN fails. */
+export function onProductIconError(ev) {
+  const img = ev?.target
+  if (!img || img.dataset.fallback === '1') return
+  img.dataset.fallback = '1'
+  img.src = PRODUCT_ICON_FALLBACK
 }

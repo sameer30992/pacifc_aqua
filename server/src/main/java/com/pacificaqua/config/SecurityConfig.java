@@ -63,10 +63,13 @@ public class SecurityConfig {
               mapper.writeValue(res.getOutputStream(), ApiError.of("FORBIDDEN", "Access denied"));
             }))
         .authorizeHttpRequests(auth -> auth
+            // /auth/signup remains reachable only to return a hard disable response (no account creation).
             .requestMatchers("/auth/login", "/auth/signup", "/auth/refresh").permitAll()
-            .requestMatchers("/ws/**").permitAll()
+            // Handshake is public; STOMP CONNECT/SUBSCRIBE require JWT (WebSocketAuthChannelInterceptor).
+            .requestMatchers("/ws", "/ws/**").permitAll()
             .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
             .requestMatchers("/uploads/**").permitAll()
+            .requestMatchers("/app/updates/**").permitAll()
             .requestMatchers("/assets/**", "/", "/index.html", "/favicon.ico", "/favicon.svg").permitAll()
             .anyRequest().authenticated())
         .headers(headers -> headers

@@ -1,7 +1,10 @@
 package com.pacificaqua.dashboard;
 
 import com.pacificaqua.dashboard.DashboardDtos.*;
+import com.pacificaqua.domain.Customer;
+import com.pacificaqua.domain.User;
 import com.pacificaqua.domain.Visit;
+import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import com.pacificaqua.domain.enums.VisitStatus;
@@ -9,15 +12,18 @@ import com.pacificaqua.repo.CustomerRepository;
 import com.pacificaqua.repo.UserRepository;
 import com.pacificaqua.repo.VisitRepository;
 import java.math.BigDecimal;
+import java.sql.Date;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,13 +53,24 @@ public class DashboardService {
     BigDecimal collected = visits.sumCollected(from, to);
     BigDecimal pending = visits.sumAllPending();
     long visitCount = visits.countByStatusAndVisitAtGreaterThanEqualAndVisitAtLessThan(VisitStatus.ACTIVE, from, to);
-    long staff = users.search(null, UserRole.HELPER, UserStatus.ACTIVE).size();
+    long staff = users.countByRoleAndStatus(UserRole.HELPER, UserStatus.ACTIVE);
 
     List<Visit> recent = visits.findTop8ByStatusOrderByVisitAtDesc(VisitStatus.ACTIVE);
-    List<RecentSale> enriched = new ArrayList<>();
+    Set<Long> customerIds = new HashSet<>();
+    Set<Long> helperIds = new HashSet<>();
     for (Visit v : recent) {
-      var customer = customers.findById(v.getCustomerId()).orElse(null);
-      var helper = v.getHelperId() == null ? null : users.findById(v.getHelperId()).orElse(null);
+      if (v.getCustomerId() != null) customerIds.add(v.getCustomerId());
+      if (v.getHelperId() != null) helperIds.add(v.getHelperId());
+    }
+    Map<Long, Customer> customerById = new HashMap<>();
+    for (Customer c : customers.findAllById(customerIds)) customerById.put(c.getId(), c);
+    Map<Long, User> helperById = new HashMap<>();
+    for (User u : users.findAllById(helperIds)) helperById.put(u.getId(), u);
+
+    List<RecentSale> enriched = new ArrayList<>(recent.size());
+    for (Visit v : recent) {
+      Customer customer = customerById.get(v.getCustomerId());
+      User helper = v.getHelperId() == null ? null : helperById.get(v.getHelperId());
       enriched.add(new RecentSale(
           v.getId(),
           v.getVisitNo(),
@@ -69,23 +86,35 @@ public class DashboardService {
 
     LocalDate today = LocalDate.now(ZONE);
     LocalDate weekStart = today.with(DayOfWeek.MONDAY);
-    List<WeekBar> week = new ArrayList<>();
+    var weekFrom = weekStart.atStartOfDay(ZONE).toInstant();
+    var weekTo = weekStart.plusDays(7).atStartOfDay(ZONE).toInstant();
+    Map<LocalDate, BigDecimal> revenueByDay = new HashMap<>();
+    for (Object[] row : visits.sumRevenueByDay(weekFrom, weekTo)) {
+      LocalDate day = toLocalDate(row[0]);
+      if (day != null) {
+        revenueByDay.put(day, row[1] == null ? BigDecimal.ZERO : (BigDecimal) row[1]);
+      }
+    }
+    List<WeekBar> week = new ArrayList<>(7);
     for (int i = 0; i < 7; i++) {
       LocalDate d = weekStart.plusDays(i);
-      var df = d.atStartOfDay(ZONE).toInstant();
-      var dt = d.plusDays(1).atStartOfDay(ZONE).toInstant();
       week.add(new WeekBar(
           d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-          visits.sumRevenue(df, dt)));
+          revenueByDay.getOrDefault(d, BigDecimal.ZERO)));
     }
 
     Map<String, BigDecimal> payMix = new HashMap<>();
+    for (Object[] row : visits.sumRevenueByPaymentStatus(from, to)) {
+      PaymentStatus status = (PaymentStatus) row[0];
+      BigDecimal amt = row[1] == null ? BigDecimal.ZERO : (BigDecimal) row[1];
+      payMix.put(status.name(), amt);
+    }
+
     Map<String, BigDecimal> prodMix = new HashMap<>();
-    for (Visit v : visits.search(from, to, null, null, null, null, null, null, org.springframework.data.domain.PageRequest.of(0, 500))) {
-      payMix.merge(v.getPaymentStatus().name(), v.getAmountTotal(), BigDecimal::add);
-      for (var line : v.getLines()) {
-        prodMix.merge(line.getProductNameSnap(), line.getLineAmount(), BigDecimal::add);
-      }
+    for (Object[] row : visits.sumRevenueByProduct(from, to)) {
+      String name = row[0] == null ? "—" : String.valueOf(row[0]);
+      BigDecimal amt = row[1] == null ? BigDecimal.ZERO : (BigDecimal) row[1];
+      prodMix.merge(name, amt, BigDecimal::add);
     }
 
     String topProduct = prodMix.entrySet().stream()
@@ -100,5 +129,15 @@ public class DashboardService {
         .map(e -> new NamedValue(e.getKey(), e.getValue())).toList();
 
     return new DashboardSummary(kpis, week, paymentMix, productMix, enriched);
+  }
+
+  private static LocalDate toLocalDate(Object value) {
+    if (value == null) return null;
+    if (value instanceof LocalDate ld) return ld;
+    if (value instanceof Date d) return d.toLocalDate();
+    if (value instanceof java.util.Date d) {
+      return d.toInstant().atZone(ZONE).toLocalDate();
+    }
+    return LocalDate.parse(String.valueOf(value));
   }
 }

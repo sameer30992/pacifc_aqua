@@ -144,4 +144,7 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
       Pageable pageable);
 
   List<Customer> findByStatusOrderByNameAsc(EntityStatus status);
+
+  @Query("select distinct c.avatarPath from Customer c where c.avatarPath is not null and c.avatarPath <> ''")
+  List<String> findAllAvatarPaths();
 }

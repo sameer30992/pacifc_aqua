@@ -6,7 +6,7 @@ import PaAvatar from '@/components/PaAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useHelpersStore } from '@/stores/helpers'
 import { apiErrorMessage } from '@/utils/apiError'
-import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
+import { MAX_IMAGE_LABEL, pickCompressedPhoto } from '@/utils/imageUpload'
 
 const router = useRouter()
 const route = useRoute()
@@ -35,7 +35,7 @@ const error = ref('')
 const saving = ref(false)
 const photoPreview = ref(auth.user?.avatarPath || '')
 const photoDirty = ref(false)
-const photoFile = ref(null)
+const photoBusy = ref(false)
 
 const form = reactive({
   name: auth.user?.name || '',
@@ -51,27 +51,25 @@ function onPhoneInput(ev) {
     .slice(0, 10)
 }
 
-async function onPhotoFile(ev) {
-  const input = ev.target
-  const file = input?.files?.[0]
-  if (!file) return
+async function pickPhoto(source = 'prompt') {
+  if (photoBusy.value) return
   error.value = ''
+  photoBusy.value = true
   try {
-    photoPreview.value = await readImageAsDataUrl(file)
+    const dataUrl = await pickCompressedPhoto({ source })
+    if (!dataUrl) return
+    photoPreview.value = dataUrl
     photoDirty.value = true
   } catch (err) {
     error.value = err?.message || `Image must be under ${MAX_IMAGE_LABEL}`
-    photoPreview.value = auth.user?.avatarPath || ''
-    photoDirty.value = false
   } finally {
-    if (input) input.value = ''
+    photoBusy.value = false
   }
 }
 
 function clearPhoto() {
   photoPreview.value = ''
   photoDirty.value = true
-  if (photoFile.value) photoFile.value.value = ''
 }
 
 async function save() {
@@ -134,8 +132,21 @@ async function save() {
 
 <template>
   <div class="screen active helper-profile">
+    <div
+      v-if="saving"
+      class="helper-profile-busy"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div class="helper-profile-busy-card">
+        <span class="helper-profile-spinner" aria-hidden="true" />
+        <span>{{ t('profileSaving') }}</span>
+      </div>
+    </div>
+
     <button type="button" class="back-link" @click="goBack">
-      ← {{ backTarget.label }}
+      {{ backTarget.label }}
     </button>
     <h2 class="screen-title">{{ t('profileTitle') }}</h2>
     <p class="helper-profile-hint">{{ t('profileHint') }}</p>
@@ -145,28 +156,42 @@ async function save() {
       <div class="helper-profile-who">
         <div class="helper-profile-photo">
           <PaAvatar
-            v-if="!photoPreview"
-            :name="auth.user?.name"
+            :name="form.name || auth.user?.name"
+            :photo="photoPreview"
             kind="user"
             size="lg"
           />
-          <img v-else :src="photoPreview" alt="" />
         </div>
         <div class="helper-profile-meta">
           <strong>{{ form.name || auth.user?.name }}</strong>
           <small>{{ auth.user?.role || 'HELPER' }}</small>
+          <p class="helper-profile-photo-hint">
+            {{ photoBusy ? t('profileCompressing') : `${t('profilePhotoHint')} · ${MAX_IMAGE_LABEL}` }}
+          </p>
         </div>
       </div>
       <div class="helper-profile-photo-actions">
-        <p class="muted" style="margin:0 0 0.35rem">Max {{ MAX_IMAGE_LABEL }}</p>
-        <input ref="photoFile" type="file" accept="image/*" capture="user" hidden @change="onPhotoFile" />
-        <button type="button" class="btn btn-ghost btn-sm" @click="photoFile?.click()">
+        <button
+          type="button"
+          class="helper-photo-btn"
+          :disabled="photoBusy"
+          @click="pickPhoto('camera')"
+        >
+          {{ t('profileTakePhoto') }}
+        </button>
+        <button
+          type="button"
+          class="helper-photo-btn"
+          :disabled="photoBusy"
+          @click="pickPhoto('photos')"
+        >
           {{ t('profileChoosePhoto') }}
         </button>
         <button
           v-if="photoPreview"
           type="button"
-          class="btn btn-ghost btn-sm"
+          class="helper-photo-btn helper-photo-btn-danger"
+          :disabled="photoBusy"
           @click="clearPhoto"
         >
           {{ t('profileRemovePhoto') }}
@@ -228,7 +253,7 @@ async function save() {
 
     <div class="sticky-cta">
       <button type="button" class="full-btn" :disabled="saving" @click="save">
-        {{ saving ? '…' : t('profileSave') }}
+        {{ saving ? t('profileSaving') : t('profileSave') }}
       </button>
     </div>
   </div>

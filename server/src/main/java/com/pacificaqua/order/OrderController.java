@@ -34,7 +34,7 @@ public class OrderController {
   }
 
   @GetMapping("/address-suggestions")
-  @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
+  @PreAuthorize("hasAnyRole('HELPER','SUPERADMIN','ADMIN','ACCOUNTANT')")
   public List<AddressSuggestion> addressSuggestions(
       @RequestParam(required = false, defaultValue = "") String q,
       @RequestParam(required = false) Long customerId) {
@@ -51,6 +51,12 @@ public class OrderController {
   @PreAuthorize("hasAnyRole('SUPERADMIN','ADMIN','ACCOUNTANT')")
   public OrderResponse create(@Valid @RequestBody CreateOrderRequest request) {
     return service.create(request);
+  }
+
+  @PostMapping("/field")
+  @PreAuthorize("hasAnyRole('HELPER','SUPERADMIN','ADMIN')")
+  public OrderResponse createField(@Valid @RequestBody FieldCreateOrderRequest request) {
+    return service.createField(request);
   }
 
   @PutMapping("/{id}")

@@ -3,12 +3,14 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
-import { productIcon } from '@/utils/productIcon'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
 
 const router = useRouter()
 const { t } = inject('fieldUi')
 const trip = useTripStore()
 const catalog = ref([])
+const loading = ref(true)
 
 function inr(n) {
   return new Intl.NumberFormat('en-IN', {
@@ -49,20 +51,26 @@ const hint = computed(() =>
 )
 
 onMounted(async () => {
-  await trip.refreshFromServer().catch(() => {})
-  const { data } = await http.get('/products', { params: { activeOnly: true } })
-  catalog.value = (data || []).filter((p) => p.status !== 'INACTIVE')
+  loading.value = true
+  try {
+    await trip.refreshFromServer().catch(() => {})
+    const { data } = await http.get('/products', { params: { activeOnly: true } })
+    catalog.value = (data || []).filter((p) => p.status !== 'INACTIVE')
+  } finally {
+    loading.value = false
+  }
 })
 </script>
 
 <template>
   <div class="screen active">
-    <button type="button" class="back-link" @click="router.push({ name: 'helper-more' })">← {{ t('more') }}</button>
+    <button type="button" class="back-link" @click="router.push({ name: 'helper-more' })">{{ t('more') }}</button>
     <h2 class="screen-title">{{ t('products') }}</h2>
     <p class="muted" style="margin-top: -0.25rem">{{ hint }}</p>
     <div class="list-card">
+      <FieldSkeleton v-if="loading && !rows.length" variant="product-line" :count="5" />
       <div v-for="p in rows" :key="p.id" class="sale-row has-avatar">
-        <img class="mobile-prod-icon" :src="productIcon(p)" alt="" />
+        <img class="mobile-prod-icon" :src="productIcon(p)" alt="" @error="onProductIconError" />
         <div>
           <strong>{{ p.name }}</strong>
           <small v-if="p.vanLeft != null">
@@ -72,7 +80,7 @@ onMounted(async () => {
         </div>
         <strong>{{ inr(p.defaultRate ?? p.rate) }}</strong>
       </div>
-      <p v-if="!rows.length" class="muted" style="padding: 0.85rem; text-align: center; margin: 0">
+      <p v-if="!loading && !rows.length" class="muted" style="padding: 0.85rem; text-align: center; margin: 0">
         {{ trip.state === 'loaded' ? t('noStockLeft') : t('needLoadAlert') }}
       </p>
     </div>

@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router'
 import http from '@/api/http'
 import { useTripStore } from '@/stores/trip'
 import { apiErrorMessage } from '@/utils/apiError'
-import { productIcon } from '@/utils/productIcon'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
+import FieldSkeleton from '@/components/FieldSkeleton.vue'
 
 const router = useRouter()
 const trip = useTripStore()
@@ -15,6 +16,7 @@ const selected = reactive({})
 const notes = ref('')
 const error = ref('')
 const saving = ref(false)
+const loading = ref(true)
 const showPicker = ref(false)
 const draftIds = reactive({})
 
@@ -37,17 +39,22 @@ function maxFor(productId) {
 }
 
 onMounted(async () => {
-  await trip.refreshFromServer()
-  // After plant return, local state is closed with a stale session id — clear it
-  // so "Start trip" creates/reopens load instead of locking a CLOSED session.
-  if (trip.state === 'closed') {
-    trip.startNewTrip()
+  loading.value = true
+  try {
+    await trip.refreshFromServer()
+    // After plant return, local state is closed with a stale session id — clear it
+    // so "Start trip" creates/reopens load instead of locking a CLOSED session.
+    if (trip.state === 'closed') {
+      trip.startNewTrip()
+    }
+    if (trip.lockHeldByOther) {
+      error.value = `${trip.lockUserName || 'Partner'} is editing van load`
+    }
+    const { data } = await http.get('/products', { params: { activeOnly: true } })
+    products.value = (data || []).filter((p) => p.status !== 'INACTIVE')
+  } finally {
+    loading.value = false
   }
-  if (trip.lockHeldByOther) {
-    error.value = `${trip.lockUserName || 'Partner'} is editing van load`
-  }
-  const { data } = await http.get('/products', { params: { activeOnly: true } })
-  products.value = (data || []).filter((p) => p.status !== 'INACTIVE')
 })
 
 function openPicker() {
@@ -144,7 +151,7 @@ async function confirmLoad() {
 
 <template>
   <div class="screen active">
-    <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">← {{ t('home') }}</button>
+    <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">{{ t('home') }}</button>
     <h2 class="screen-title">{{ t('plantOutTitle') }}</h2>
     <p class="muted" style="margin: -0.35rem 0 0.65rem">
       <template v-if="trip.rollingName">{{ trip.rollingName }} · </template>{{ t('plantOutHint') }}
@@ -157,10 +164,12 @@ async function confirmLoad() {
     <div class="list-card" style="padding: 0.75rem">
       <label style="margin: 0">{{ t('loadProducts') }}</label>
 
+      <FieldSkeleton v-if="loading" variant="product-line" :count="3" />
+      <template v-else>
       <div v-for="line in selectedLines" :key="line.productId" class="dm-row field-prod-line">
         <div class="dm-prod">
           <span class="dm-prod-media">
-            <img class="mobile-prod-icon" :src="productIcon(line)" alt="" />
+            <img class="mobile-prod-icon" :src="productIcon(line)" alt="" @error="onProductIconError" />
           </span>
           <span class="dm-prod-name">
             <strong>{{ line.name }}</strong>
@@ -212,6 +221,7 @@ async function confirmLoad() {
       <p v-if="!loadableProducts.length" class="muted" style="margin: 0.45rem 0 0; font-size: 0.72rem">
         {{ t('noPlantStock') || 'No products with plant stock to load' }}
       </p>
+      </template>
     </div>
 
     <div class="form-field" style="margin-top: 0.75rem">
@@ -246,7 +256,7 @@ async function confirmLoad() {
             :disabled="stockOf(p) <= 0"
             @click="toggleDraft(p)"
           >
-            <img :src="productIcon(p)" alt="" />
+            <img :src="productIcon(p)" alt="" @error="onProductIconError" />
             <strong>{{ p.name }}</strong>
             <small>{{ stockOf(p) > 0 ? `${stockOf(p)} at plant` : (t('outOfPlantStock') || 'Out of stock') }}</small>
           </button>

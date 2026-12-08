@@ -1,20 +1,34 @@
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
+import { useBearerAuth } from '@/utils/appTarget'
+import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/utils/tokenStorage'
 
 /**
- * Same-origin client — Vite/nginx proxy forwards to Spring.
- * Auth is HttpOnly cookies (`pa_access` / `pa_refresh`); JS never stores JWT.
- * X-Requested-With is required by the API for mutating requests (CSRF/bot guard).
+ * Same-origin client in browser (Vite/nginx proxy).
+ * Field APK / native: VITE_API_BASE + Bearer JWT (returnTokens login).
  */
 const clientHeaders = {
   'Content-Type': 'application/json',
   'X-Requested-With': 'XMLHttpRequest',
 }
 
+const apiBase = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
+
 const http = axios.create({
-  baseURL: '',
+  baseURL: apiBase,
   withCredentials: true,
   headers: clientHeaders,
+})
+
+http.interceptors.request.use((config) => {
+  if (useBearerAuth()) {
+    const token = getAccessToken()
+    if (token) {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${token}`
+    }
+  }
+  return config
 })
 
 http.interceptors.response.use(
@@ -33,14 +47,27 @@ http.interceptors.response.use(
     ) {
       error.config._retry = true
       try {
-        const { data } = await axios.post(
-          '/auth/refresh',
-          {},
-          { withCredentials: true, headers: clientHeaders },
-        )
-        if (data?.user) auth.setUser(data.user)
+        if (useBearerAuth()) {
+          const refresh = getRefreshToken()
+          if (!refresh) throw new Error('no refresh')
+          const { data } = await axios.post(
+            `${apiBase}/auth/refresh`,
+            { refreshToken: refresh },
+            { withCredentials: true, headers: clientHeaders },
+          )
+          if (data?.accessToken) setTokens(data.accessToken, data.refreshToken || refresh)
+          if (data?.user) auth.setUser(data.user)
+        } else {
+          const { data } = await axios.post(
+            `${apiBase}/auth/refresh`,
+            {},
+            { withCredentials: true, headers: clientHeaders },
+          )
+          if (data?.user) auth.setUser(data.user)
+        }
         return http(error.config)
       } catch {
+        clearTokens()
         auth.clearSession()
         if (!window.location.pathname.startsWith('/login')) {
           window.location.href = '/login'

@@ -129,6 +129,35 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
 
   List<Visit> findTop8ByStatusOrderByVisitAtDesc(VisitStatus status);
 
+  @Query(
+      value =
+          """
+          select date(visit_at) as d, coalesce(sum(amount_total), 0)
+          from visits
+          where status = 'ACTIVE' and visit_at >= :from and visit_at < :to
+          group by date(visit_at)
+          """,
+      nativeQuery = true)
+  List<Object[]> sumRevenueByDay(@Param("from") Instant from, @Param("to") Instant to);
+
+  @Query("""
+      select v.paymentStatus, coalesce(sum(v.amountTotal), 0)
+      from Visit v
+      where v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.visitAt >= :from and v.visitAt < :to
+      group by v.paymentStatus
+      """)
+  List<Object[]> sumRevenueByPaymentStatus(@Param("from") Instant from, @Param("to") Instant to);
+
+  @Query("""
+      select vl.productNameSnap, coalesce(sum(vl.lineAmount), 0)
+      from Visit v join v.lines vl
+      where v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.visitAt >= :from and v.visitAt < :to
+      group by vl.productNameSnap
+      """)
+  List<Object[]> sumRevenueByProduct(@Param("from") Instant from, @Param("to") Instant to);
+
   @Query("""
       select vl.productId, coalesce(sum(vl.qtyDiya), 0), coalesce(sum(vl.qtyMila), 0)
       from Visit v join v.lines vl

@@ -24,9 +24,12 @@ const inputEl = ref(null)
 const panelEl = ref(null)
 const panelPos = ref({ top: 0, left: 0, width: 0 })
 
-const selectedOption = computed(() =>
-  (props.options || []).find((o) => String(o.value) === String(props.modelValue) && o.value !== ''),
-)
+const selectedOption = computed(() => {
+  const raw = props.modelValue
+  // Allow explicit empty-string options (e.g. "All orders") to show their label.
+  if (raw === undefined || raw === null) return null
+  return (props.options || []).find((o) => String(o.value) === String(raw)) || null
+})
 
 const displayLabel = computed(() => {
   if (props.freeText && props.modelValue !== '' && props.modelValue != null) {

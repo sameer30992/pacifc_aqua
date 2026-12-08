@@ -13,7 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Rate-limit login / signup / refresh by IP. */
+/** Rate-limit login / refresh (and legacy signup path) by IP. */
 @Component
 @Order(15)
 public class AuthAbuseFilter extends OncePerRequestFilter {

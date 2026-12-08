@@ -4,21 +4,51 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useTripStore } from '@/stores/trip'
 import { useOrdersInboxStore } from '@/stores/ordersInbox'
+import { useCustomersStore } from '@/stores/customers'
 import { useSyncQueueStore } from '@/stores/syncQueue'
 import { useFieldI18n } from '@/helper/i18n'
+import { isNativeShell } from '@/utils/appTarget'
 import { connectOrderNotifications, disconnectOrderNotifications } from '@/services/stompOrders'
+import { startPushNotifications } from '@/services/pushNotifications'
+import {
+  checkForAppUpdate,
+  dismissAppUpdate,
+  openAppUpdateDownload,
+} from '@/services/appUpdate'
 import PaAvatar from '@/components/PaAvatar.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+
+const isNative = isNativeShell() || document.body.classList.contains('is-native')
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const trip = useTripStore()
 const inbox = useOrdersInboxStore()
+const customersStore = useCustomersStore()
 const sync = useSyncQueueStore()
 const { t, lang, toggleLang } = useFieldI18n()
 
-const sheet = ref({ open: false, title: '', message: '', onConfirm: null })
-const toast = ref({ open: false, title: '', sub: '', kind: 'is-success' })
+const sheet = ref({
+  open: false,
+  title: '',
+  message: '',
+  onConfirm: null,
+  onCancel: null,
+  force: false,
+  confirmLabel: '',
+  cancelLabel: '',
+})
+const toast = ref({
+  open: false,
+  title: '',
+  sub: '',
+  kind: 'is-success',
+  photo: '',
+  name: '',
+  address: '',
+  products: '',
+})
 let toastTimer = null
 let pollTimer = null
 let ordersReady = false
@@ -36,29 +66,74 @@ const syncClass = computed(() => {
   return 'is-idle' // CSS hides cloud when nothing pending
 })
 
-function showGlassToast(title, sub = '', kind = 'is-success') {
-  toast.value = { open: true, title, sub, kind }
+function showGlassToast(title, sub = '', kind = 'is-success', extra = {}) {
+  toast.value = {
+    open: true,
+    title,
+    sub,
+    kind,
+    photo: extra.photo || '',
+    name: extra.name || '',
+    address: extra.address || '',
+    products: extra.products || '',
+  }
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => {
     toast.value.open = false
-  }, 2400)
+  }, extra.durationMs || (extra.photo || extra.products || extra.address ? 5200 : 3600))
 }
 
-function openSheet(title, message, onConfirm) {
-  sheet.value = { open: true, title, message, onConfirm }
+function openSheet(title, message, onConfirm, opts = {}) {
+  sheet.value = {
+    open: true,
+    title,
+    message,
+    onConfirm,
+    onCancel: typeof opts.onCancel === 'function' ? opts.onCancel : null,
+    force: !!opts.force,
+    confirmLabel: opts.confirmLabel || '',
+    cancelLabel: opts.cancelLabel || '',
+  }
 }
 
 function closeSheet() {
+  if (sheet.value.force) return
+  const cancel = sheet.value.onCancel
   sheet.value.open = false
+  if (typeof cancel === 'function') cancel()
 }
 
 function confirmSheet() {
   const fn = sheet.value.onConfirm
-  closeSheet()
+  const force = sheet.value.force
+  if (!force) {
+    sheet.value.onCancel = null
+    sheet.value.open = false
+  }
   if (typeof fn === 'function') fn()
 }
 
-provide('fieldUi', { t, showGlassToast, openSheet, closeSheet })
+function promptAppUpdate(update) {
+  if (!update?.apkUrl) return
+  const msg = update.releaseNotes
+    ? t('updateAvailableNotes', { name: update.versionName, notes: update.releaseNotes })
+    : t('updateAvailableMsg', { name: update.versionName })
+  openSheet(
+    t('updateAvailableTitle'),
+    msg,
+    () => {
+      openAppUpdateDownload(update.apkUrl).catch(() => {})
+    },
+    {
+      force: !!update.forceUpdate,
+      confirmLabel: t('updateNow'),
+      cancelLabel: t('updateLater'),
+      onCancel: update.forceUpdate ? null : () => dismissAppUpdate(update.versionCode),
+    },
+  )
+}
+
+provide('fieldUi', { t, showGlassToast, openSheet, closeSheet, promptAppUpdate })
 
 function goTab(tab) {
   const map = {
@@ -92,27 +167,54 @@ watch(
     if (!ordersReady) return
     if (n > (prev || 0) && inbox.latestUnread) {
       const o = inbox.latestUnread
-      const lines = (o.lines || [])
-        .map((l) => `${l.qty || 1} ${l.productName || ''}`.trim())
+      const products = (o.lines || [])
+        .map((l) => `${l.qty || 1}× ${l.productName || ''}`.trim())
         .filter(Boolean)
         .join(' · ')
-      const sub = [o.customerName, lines, o.priority === 'URGENT' ? t('orderUrgent') : '']
-        .filter(Boolean)
-        .join(' · ')
-      showGlassToast(t('newOrderToast'), sub, 'is-success')
+      const photo =
+        customersStore?.byId?.(o.customerId)?.avatarPath || o.customerAvatarPath || ''
+      showGlassToast(t('newOrderToast'), o.customerName || 'Customer', 'is-success', {
+        photo,
+        name: o.customerName || 'Customer',
+        address: o.deliveryAddress || '',
+        products,
+      })
     }
   },
 )
 
+watch(
+  () => inbox.lastCancelEvent?.at,
+  (at) => {
+    if (!ordersReady || !at) return
+    const ev = inbox.lastCancelEvent
+    if (!ev) return
+    showGlassToast(t('orderCancelledToast'), ev.customerName || 'Customer', 'is-error', {
+      photo: ev.customerAvatarPath || '',
+      name: ev.customerName || 'Customer',
+      address: ev.deliveryAddress || '',
+    })
+  },
+)
+
 onMounted(async () => {
+  customersStore.ensureLoaded().catch(() => {})
   await trip.refreshFromServer()
   await inbox.refresh()
   ordersReady = true
   connectOrderNotifications(auth.user?.id)
+  startPushNotifications({
+    onOpenOrders: () => router.push({ name: 'helper-orders' }),
+  })
   pollTimer = setInterval(() => inbox.refresh(), 25000)
   window.addEventListener('focus', onFocusRefresh)
   window.addEventListener('online', onOnline)
   if (navigator.onLine) sync.flush()
+  if (isNative) {
+    checkForAppUpdate()
+      .then((u) => u && promptAppUpdate(u))
+      .catch(() => {})
+  }
 })
 
 onUnmounted(() => {
@@ -132,7 +234,7 @@ watch(
 </script>
 
 <template>
-  <div class="field-app phone-shell">
+  <div class="field-app phone-shell" :class="{ 'is-native': isNative }">
     <div class="phone-inner" :class="{ 'nav-hidden': hideNav }">
       <header id="phoneHeader" class="phone-header">
         <div class="phone-brand">
@@ -140,8 +242,8 @@ watch(
             class="phone-brand-logo"
             src="/assets/brand/pacific-aqua-logo.png"
             alt="Pacific Aqua"
-            width="36"
-            height="36"
+            width="48"
+            height="48"
           />
           <div class="phone-brand-text">
             <small>Pacific Aqua</small>
@@ -183,7 +285,7 @@ watch(
             :aria-label="t('profileTitle')"
             @click="router.push({ name: 'helper-profile', query: { from: route.name } })"
           >
-            <PaAvatar :name="auth.user?.name" :photo="auth.user?.avatarPath" kind="user" size="sm" />
+            <PaAvatar :name="auth.user?.name" :photo="auth.user?.avatarPath" kind="user" size="md" />
           </button>
         </div>
       </header>
@@ -192,10 +294,26 @@ watch(
         <router-view />
       </div>
 
-      <div v-if="toast.open" class="glass-toast" :class="toast.kind" role="status">
-        <div>
+      <div
+        v-if="toast.open"
+        class="glass-toast"
+        :class="[toast.kind, { 'is-rich': toast.photo || toast.address || toast.products }]"
+        role="status"
+        @click="(toast.address || toast.products || toast.name) && router.push({ name: 'helper-orders' })"
+      >
+        <PersonAvatar
+          v-if="toast.photo || toast.name"
+          type="customer"
+          :name="toast.name || toast.sub"
+          :photo="toast.photo"
+          size="lg"
+          disabled
+        />
+        <div class="glass-toast-body">
           <strong>{{ toast.title }}</strong>
           <small v-if="toast.sub">{{ toast.sub }}</small>
+          <small v-if="toast.address" class="glass-toast-addr">{{ toast.address }}</small>
+          <small v-if="toast.products" class="glass-toast-prods">{{ toast.products }}</small>
         </div>
       </div>
 
@@ -204,10 +322,19 @@ watch(
         <div class="bottom-sheet-panel" role="dialog" aria-modal="true">
           <div class="bottom-sheet-handle" />
           <h3>{{ sheet.title }}</h3>
-          <p>{{ sheet.message }}</p>
+          <p style="white-space: pre-wrap">{{ sheet.message }}</p>
           <div class="bottom-sheet-actions">
-            <button type="button" class="ghost-full" @click="closeSheet">{{ t('cancel') }}</button>
-            <button type="button" class="full-btn" @click="confirmSheet">{{ t('continue') }}</button>
+            <button
+              v-if="!sheet.force"
+              type="button"
+              class="ghost-full"
+              @click="closeSheet"
+            >
+              {{ sheet.cancelLabel || t('cancel') }}
+            </button>
+            <button type="button" class="full-btn" @click="confirmSheet">
+              {{ sheet.confirmLabel || t('continue') }}
+            </button>
           </div>
         </div>
       </div>

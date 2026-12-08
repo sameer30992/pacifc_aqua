@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { productIcon } from '@/utils/productIcon'
+import { onProductIconError, productIcon } from '@/utils/productIcon'
 import { visitProductCells } from '@/utils/visitProductCells'
 
 const props = defineProps({
@@ -47,7 +47,7 @@ function resolveIcon(line) {
       :title="cell.name"
       :aria-label="cell.name"
     >
-      <img :src="resolveIcon(cell.line)" :alt="cell.name" />
+      <img :src="resolveIcon(cell.line)" :alt="cell.name" @error="onProductIconError" />
       <b>{{ cell.label }}</b>
     </span>
     <span v-if="!cells.length" class="muted product-qty-pills-empty">{{ empty }}</span>

@@ -25,39 +25,46 @@ function apiProxy(target = 'http://127.0.0.1:8080') {
   }
 }
 
-export default defineConfig({
-  plugins: [vue()],
-  define: {
-    // @stomp/stompjs references `global` in some builds
-    global: 'globalThis',
-  },
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+export default defineConfig(({ mode }) => {
+  const isField = mode === 'field'
+  return {
+    plugins: [vue()],
+    define: {
+      // @stomp/stompjs references `global` in some builds
+      global: 'globalThis',
     },
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-    // Cloudflare quick tunnels send Host: *.trycloudflare.com
-    allowedHosts: ['.trycloudflare.com', 'localhost', '127.0.0.1'],
-    proxy: {
-      '/auth': apiProxy(),
-      '/dashboard': apiProxy(),
-      '/visits': apiProxy(),
-      '/billing': apiProxy(),
-      '/orders': apiProxy(),
-      '/customers': apiProxy(),
-      '/products': apiProxy(),
-      '/employees': apiProxy(),
-      '/plant-trips': apiProxy(),
-      '/rollings': apiProxy(),
-      '/uploads': apiProxy(),
-      '/ws': {
-        target: 'http://127.0.0.1:8080',
-        ws: true,
-        changeOrigin: true,
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
-  },
+    server: {
+      host: '127.0.0.1',
+      // Field app on 5174 so Admin (5173) can run side-by-side
+      port: isField ? 5174 : 5173,
+      // Cloudflare quick tunnels send Host: *.trycloudflare.com
+      allowedHosts: ['.trycloudflare.com', 'localhost', '127.0.0.1'],
+      proxy: {
+        '/auth': apiProxy(),
+        '/dashboard': apiProxy(),
+        '/visits': apiProxy(),
+        '/billing': apiProxy(),
+        '/orders': apiProxy(),
+        '/customers': apiProxy(),
+        '/products': apiProxy(),
+        '/employees': apiProxy(),
+        '/plant-trips': apiProxy(),
+        '/rollings': apiProxy(),
+        '/uploads': apiProxy(),
+        '/devices': apiProxy(),
+        '/app': apiProxy(),
+        '/admin': apiProxy(),
+        '/ws': {
+          target: 'http://127.0.0.1:8080',
+          ws: true,
+          changeOrigin: true,
+        },
+      },
+    },
+  }
 })

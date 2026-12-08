@@ -25,6 +25,8 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const addCustomerId = ref(null)
+const dragFrom = ref(null)
+const dragOver = ref(null)
 
 const form = reactive({
   id: null,
@@ -155,7 +157,7 @@ async function bootstrap() {
   error.value = ''
   loading.value = true
   try {
-    await Promise.all([helpersStore.ensureLoaded(), customersStore.ensureLoaded()])
+    await Promise.all([helpersStore.ensureLoaded({ force: true }), customersStore.ensureLoaded()])
     if (props.rollingId) {
       const { data } = await http.get(`/rollings/${props.rollingId}`)
       fillFormFromDetail(data)
@@ -173,18 +175,42 @@ function close() {
   emit('close')
 }
 
-function moveStop(idx, dir) {
-  const next = idx + dir
-  if (next < 0 || next >= form.stops.length) return
+function removeStop(idx) {
+  form.stops = form.stops.filter((_, i) => i !== idx)
+}
+
+function onStopDragStart(e, idx) {
+  dragFrom.value = idx
+  dragOver.value = idx
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(idx))
+  }
+}
+
+function onStopDragOver(e, idx) {
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  if (dragFrom.value == null || dragFrom.value === idx) return
+  dragOver.value = idx
+}
+
+function onStopDrop(e, idx) {
+  e.preventDefault()
+  const from = dragFrom.value
+  dragFrom.value = null
+  dragOver.value = null
+  if (from == null || from === idx) return
+  if (from < 0 || from >= form.stops.length || idx < 0 || idx >= form.stops.length) return
   const copy = form.stops.slice()
-  const tmp = copy[idx]
-  copy[idx] = copy[next]
-  copy[next] = tmp
+  const [item] = copy.splice(from, 1)
+  copy.splice(idx, 0, item)
   form.stops = copy
 }
 
-function removeStop(idx) {
-  form.stops = form.stops.filter((_, i) => i !== idx)
+function onStopDragEnd() {
+  dragFrom.value = null
+  dragOver.value = null
 }
 
 function enrichStopCustomer(stop) {
@@ -415,10 +441,10 @@ watch(
                   <h4>{{ isNewOrders ? 'Leftover order queue' : 'Customer queue' }}</h4>
                   <p class="muted">
                     <template v-if="isNewOrders">
-                      Auto from leftover orders not on any Standard Daily · reorder or remove as needed
+                      Auto from leftover orders not on any Standard Daily · drag rows to reorder
                     </template>
                     <template v-else>
-                      Delivery order · day orders for these customers auto-merge into the stop
+                      Drag rows to set delivery order · day orders for these customers auto-merge
                     </template>
                   </p>
                 </div>
@@ -469,8 +495,35 @@ watch(
                         }}
                       </td>
                     </tr>
-                    <tr v-for="(s, idx) in form.stops" :key="s.id || `c-${s.customerId}`">
-                      <td class="rolling-col-num">{{ idx + 1 }}</td>
+                    <tr
+                      v-for="(s, idx) in form.stops"
+                      :key="s.id || `c-${s.customerId}`"
+                      class="rolling-stop-row"
+                      :class="{
+                        'is-dragging': dragFrom === idx,
+                        'is-drag-over': dragOver === idx && dragFrom !== idx,
+                      }"
+                      draggable="true"
+                      @dragstart="onStopDragStart($event, idx)"
+                      @dragover="onStopDragOver($event, idx)"
+                      @drop="onStopDrop($event, idx)"
+                      @dragend="onStopDragEnd"
+                    >
+                      <td class="rolling-col-num">
+                        <span class="rolling-num-cell">
+                          <span class="rolling-drag-handle" title="Drag to reorder" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" width="14" height="14">
+                              <circle cx="5" cy="4" r="1.2" fill="currentColor" />
+                              <circle cx="11" cy="4" r="1.2" fill="currentColor" />
+                              <circle cx="5" cy="8" r="1.2" fill="currentColor" />
+                              <circle cx="11" cy="8" r="1.2" fill="currentColor" />
+                              <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+                              <circle cx="11" cy="12" r="1.2" fill="currentColor" />
+                            </svg>
+                          </span>
+                          <span>{{ idx + 1 }}</span>
+                        </span>
+                      </td>
                       <td>
                         <span class="person-cell">
                           <PersonAvatar
@@ -498,24 +551,6 @@ watch(
                       </td>
                       <td class="rolling-col-actions">
                         <div class="rolling-stop-actions">
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-sm"
-                            :disabled="idx === 0"
-                            title="Move up"
-                            @click="moveStop(idx, -1)"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-sm"
-                            :disabled="idx === form.stops.length - 1"
-                            title="Move down"
-                            @click="moveStop(idx, 1)"
-                          >
-                            ↓
-                          </button>
                           <button
                             type="button"
                             class="btn btn-ghost btn-sm"
@@ -671,8 +706,41 @@ watch(
 }
 
 .rolling-col-num {
-  width: 2.5rem;
+  width: 3.6rem;
   color: var(--muted);
+  vertical-align: middle;
+}
+
+.rolling-col-num .rolling-num-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.rolling-drag-handle {
+  display: inline-grid;
+  place-items: center;
+  color: #9b92b8;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.rolling-drag-handle:active {
+  cursor: grabbing;
+}
+
+.rolling-stop-row {
+  cursor: grab;
+}
+
+.rolling-stop-row.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.rolling-stop-row.is-drag-over td {
+  box-shadow: inset 0 2px 0 0 var(--primary, #7c6cf0);
+  background: rgba(124, 108, 240, 0.06);
 }
 
 .rolling-col-actions {

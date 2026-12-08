@@ -6,7 +6,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useHelpersStore } from '@/stores/helpers'
 import { ROLE_LABELS } from '@/utils/rbac'
 import { apiErrorMessage } from '@/utils/apiError'
-import { MAX_IMAGE_LABEL, readImageAsDataUrl } from '@/utils/imageUpload'
+import { resolvePhotoUrl } from '@/utils/avatar'
+import { MAX_IMAGE_LABEL, pickCompressedPhoto, readImageAsDataUrl } from '@/utils/imageUpload'
 
 const auth = useAuthStore()
 const helpersStore = useHelpersStore()
@@ -16,6 +17,7 @@ const saving = ref(false)
 const photoPreview = ref(auth.user?.avatarPath || '')
 const photoDirty = ref(false)
 const photoFile = ref(null)
+const photoDisplayUrl = computed(() => resolvePhotoUrl(photoPreview.value))
 
 const form = reactive({
   name: auth.user?.name || '',
@@ -47,6 +49,18 @@ async function onPhotoFile(ev) {
     photoDirty.value = false
   } finally {
     if (input) input.value = ''
+  }
+}
+
+async function pickNativePhoto(source = 'prompt') {
+  error.value = ''
+  try {
+    const dataUrl = await pickCompressedPhoto({ source })
+    if (!dataUrl) return
+    photoPreview.value = dataUrl
+    photoDirty.value = true
+  } catch (err) {
+    error.value = err?.message || `Image must be under ${MAX_IMAGE_LABEL}`
   }
 }
 
@@ -137,18 +151,24 @@ async function save() {
         <div class="profile-photo-row">
           <div class="profile-photo-preview" aria-hidden="true">
             <PaAvatar
-              v-if="!photoPreview"
+              v-if="!photoDisplayUrl"
               :name="auth.displayName"
               kind="user"
               size="lg"
             />
-            <img v-else :src="photoPreview" alt="" />
+            <img v-else :src="photoDisplayUrl" alt="" />
           </div>
           <div class="profile-photo-actions">
-            <p class="muted" style="margin:0 0 0.35rem">Max {{ MAX_IMAGE_LABEL }}</p>
+            <p class="muted" style="margin:0 0 0.35rem">Auto-compressed · max {{ MAX_IMAGE_LABEL }}</p>
             <input ref="photoFile" type="file" accept="image/*" hidden @change="onPhotoFile" />
+            <button type="button" class="btn btn-ghost btn-sm" @click="pickNativePhoto('camera')">
+              Camera
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" @click="pickNativePhoto('photos')">
+              Gallery
+            </button>
             <button type="button" class="btn btn-ghost btn-sm" @click="photoFile?.click()">
-              Choose photo
+              Choose file
             </button>
             <button
               v-if="photoPreview"
