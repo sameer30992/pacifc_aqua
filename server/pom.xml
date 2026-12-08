@@ -127,6 +127,7 @@
             <exclude>**/config/FilterConfig.class</exclude>
             <exclude>**/config/UploadWebConfig.class</exclude>
             <exclude>**/config/DataSeeder.class</exclude>
+            <exclude>**/config/ClockConfig.class</exclude>
             <exclude>**/device/FcmConfig.class</exclude>
             <!-- FirebaseMessaging statics — covered by manual/device verification, not Mockito unit tests -->
             <exclude>**/device/FcmPushService.class</exclude>

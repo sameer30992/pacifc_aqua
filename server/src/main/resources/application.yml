@@ -52,6 +52,15 @@ app:
     enabled: ${APP_FCM_ENABLED:false}
     credentials-path: ${APP_FCM_CREDENTIALS:}
     credentials-json: ${APP_FCM_CREDENTIALS_JSON:}
+  backup:
+    dir: ${APP_BACKUP_DIR:./data/backups}
+    retain-count: ${APP_BACKUP_RETAIN_COUNT:3}
+    cron: ${APP_BACKUP_CRON:0 0 2 * * *}
+    enabled: ${APP_BACKUP_ENABLED:true}
+    mysqldump-path: ${APP_BACKUP_MYSQLDUMP:mysqldump}
+    # Optional: force docker exec (e.g. pacific-aqua-mysql-local). Empty = local mysqldump,
+    # with auto-fallback to pacific-aqua-mysql-local when the binary is missing on loopback.
+    docker-container: ${APP_BACKUP_DOCKER_CONTAINER:}
 
 logging:
   level:

@@ -90,6 +90,7 @@ class VisitServiceMoreTest {
         .thenReturn(visitSeqSelect);
     when(visitSeqSelect.getSingleResult()).thenReturn(42);
     when(rollingService.findOpenSessionForUser(any())).thenReturn(Optional.empty());
+    when(rollingService.findAssignedRollingIdForUser(any())).thenReturn(Optional.empty());
     when(plantTrips.findFirstByHelperIdAndStatusOrderByStartedAtDesc(any(), any()))
         .thenReturn(Optional.empty());
     when(customers.findById(1L)).thenReturn(Optional.of(customer()));

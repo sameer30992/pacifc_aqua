@@ -42,11 +42,15 @@ services:
       APP_JWT_ACCESS_MINUTES: ${APP_JWT_ACCESS_MINUTES:-60}
       APP_JWT_REFRESH_DAYS: ${APP_JWT_REFRESH_DAYS:-14}
       APP_UPLOAD_DIR: /app/data/uploads
+      APP_BACKUP_DIR: /app/data/backups
+      APP_BACKUP_RETAIN_COUNT: ${APP_BACKUP_RETAIN_COUNT:-3}
+      APP_BACKUP_ENABLED: ${APP_BACKUP_ENABLED:-true}
       # Free FCM push (new order → helper). Requires secrets/firebase-adminsdk.json on the VM.
       APP_FCM_ENABLED: ${APP_FCM_ENABLED:-false}
       APP_FCM_CREDENTIALS: ${APP_FCM_CREDENTIALS:-/app/secrets/firebase-adminsdk.json}
     volumes:
       - pacific_aqua_uploads:/app/data
+      - pacific_aqua_backups:/app/data/backups
       - ./secrets/firebase-adminsdk.json:/app/secrets/firebase-adminsdk.json:ro
     # No host ports — only Caddy reaches the API
 
@@ -69,5 +73,6 @@ services:
 volumes:
   pacific_aqua_mysql:
   pacific_aqua_uploads:
+  pacific_aqua_backups:
   caddy_data:
   caddy_config:

@@ -6,6 +6,7 @@ import HelperSuggestField from '@/components/HelperSuggestField.vue'
 import IosDateField from '@/components/IosDateField.vue'
 import IosSelectField from '@/components/IosSelectField.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import ProductQtyPills from '@/components/ProductQtyPills.vue'
 import { apiErrorMessage } from '@/utils/apiError'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
@@ -87,12 +88,7 @@ function typeBadge(type) {
   return type === 'NEW_ORDERS' ? 'badge-partial' : 'badge-paid'
 }
 
-function linesText(lines) {
-  if (!lines?.length) return '—'
-  return lines.map((l) => `${l.productName} ×${l.qty}`).join(' · ')
-}
-
-function mergeDelta(stop) {
+function mergeDeltaLines(stop) {
   const standing = new Map(
     (stop.standingDaily || []).map((l) => [Number(l.productId), Number(l.qty) || 0]),
   )
@@ -100,12 +96,21 @@ function mergeDelta(stop) {
   for (const l of stop.mergedForDate || []) {
     const base = standing.get(Number(l.productId)) || 0
     const qty = Number(l.qty) || 0
-    if (qty > base) extras.push(`${l.productName} ×${qty - base}`)
-    else if (!standing.has(Number(l.productId)) && qty > 0) {
-      extras.push(`${l.productName} ×${qty}`)
+    if (qty > base) {
+      extras.push({
+        productId: l.productId,
+        productName: l.productName,
+        qty: qty - base,
+      })
+    } else if (!standing.has(Number(l.productId)) && qty > 0) {
+      extras.push({
+        productId: l.productId,
+        productName: l.productName,
+        qty,
+      })
     }
   }
-  return extras.length ? extras.join(' · ') : ''
+  return extras
 }
 
 function setDriverId(v) {
@@ -123,7 +128,7 @@ function onPickCustomer(v) {
   const id = v === '' || v == null ? null : Number(v)
   addCustomerId.value = null
   if (!id) return
-  addStop(id)
+  void addStop(id)
 }
 
 function fillFormFromDetail(data) {
@@ -236,7 +241,51 @@ function stopPerson(stop) {
   }
 }
 
-function addStop(customerId) {
+async function loadCustomerLinePreview(customerId) {
+  let standingDaily = []
+  let mergedForDate = []
+  try {
+    const { data } = await http.get(`/rollings/customers/${customerId}/daily-lines`)
+    standingDaily = Array.isArray(data) ? data : []
+  } catch {
+    standingDaily = []
+  }
+  // Today merge = standing + pending/delayed orders (same as backend effectiveProducts)
+  try {
+    const day = todayKey()
+    const { data: orders } = await http.get('/orders', {
+      params: { from: day, to: day, customerId },
+    })
+    const items = Array.isArray(orders) ? orders : []
+    const qty = new Map()
+    const names = new Map()
+    for (const l of standingDaily) {
+      const pid = Number(l.productId)
+      qty.set(pid, (qty.get(pid) || 0) + (Number(l.qty) || 0))
+      if (l.productName) names.set(pid, l.productName)
+    }
+    for (const o of items) {
+      const st = String(o.status || '').toUpperCase()
+      if (st && st !== 'PENDING' && st !== 'DELAYED') continue
+      for (const l of o.lines || []) {
+        const pid = Number(l.productId)
+        if (!pid) continue
+        qty.set(pid, (qty.get(pid) || 0) + (Number(l.qty) || 0))
+        if (l.productName) names.set(pid, l.productName)
+      }
+    }
+    mergedForDate = [...qty.entries()].map(([productId, q]) => ({
+      productId,
+      productName: names.get(productId) || `#${productId}`,
+      qty: q,
+    }))
+  } catch {
+    mergedForDate = standingDaily.slice()
+  }
+  return { standingDaily, mergedForDate }
+}
+
+async function addStop(customerId) {
   const id = Number(customerId)
   if (!id) return
   if (form.stops.some((s) => Number(s.customerId) === id)) {
@@ -245,24 +294,39 @@ function addStop(customerId) {
     return
   }
   const c = customersStore.byId(id)
-  form.stops = [
-    ...form.stops,
-    {
-      id: null,
-      customerId: id,
-      customerName: c?.name || `#${id}`,
-      customerPhone: c?.phone || '',
-      customerAvatarPath: c?.avatarPath || '',
-      customerArea: c?.cityArea || '',
-      customerCardNo: c?.cardNo || '',
-      sortOrder: form.stops.length,
-      standingDaily: [],
-      mergedForDate: [],
-      visitedToday: false,
-    },
-  ]
+  // Optimistic row, then fill standing daily / today merge from API
+  const row = {
+    id: null,
+    customerId: id,
+    customerName: c?.name || `#${id}`,
+    customerPhone: c?.phone || '',
+    customerAvatarPath: c?.avatarPath || '',
+    customerArea: c?.cityArea || '',
+    customerCardNo: c?.cardNo || '',
+    sortOrder: form.stops.length,
+    standingDaily: [],
+    mergedForDate: [],
+    visitedToday: false,
+  }
+  form.stops = [...form.stops, row]
   addCustomerId.value = null
   error.value = ''
+  const preview = await loadCustomerLinePreview(id)
+  row.standingDaily = preview.standingDaily
+  row.mergedForDate = preview.mergedForDate
+}
+
+/** Backfill standing daily for stops that were added before lines were loaded. */
+async function hydrateMissingStopLines() {
+  const targets = form.stops.filter((s) => !(s.standingDaily || []).length)
+  if (!targets.length) return
+  await Promise.all(
+    targets.map(async (s) => {
+      const preview = await loadCustomerLinePreview(s.customerId)
+      s.standingDaily = preview.standingDaily
+      s.mergedForDate = preview.mergedForDate
+    }),
+  )
 }
 
 async function refreshLeftovers() {
@@ -349,6 +413,14 @@ watch(
   () => [props.open, props.rollingId],
   ([open]) => {
     if (open) bootstrap()
+  },
+)
+
+watch(
+  () => form.stops.map((s) => s.customerId).join(','),
+  () => {
+    if (!props.open || !form.stops.length) return
+    void hydrateMissingStopLines()
   },
 )
 </script>
@@ -544,9 +616,17 @@ watch(
                           </span>
                         </span>
                       </td>
-                      <td>{{ linesText(isNewOrders ? s.mergedForDate : s.standingDaily) }}</td>
+                      <td>
+                        <ProductQtyPills
+                          :lines="isNewOrders ? s.mergedForDate : s.standingDaily"
+                          tip
+                        />
+                      </td>
                       <td v-if="!isNewOrders">
-                        <span v-if="mergeDelta(s)" class="rolling-merge">＋ {{ mergeDelta(s) }}</span>
+                        <span v-if="mergeDeltaLines(s).length" class="rolling-merge-row">
+                          <span class="rolling-merge-plus" aria-hidden="true">＋</span>
+                          <ProductQtyPills :lines="mergeDeltaLines(s)" tip />
+                        </span>
                         <span v-else class="muted">—</span>
                       </td>
                       <td class="rolling-col-actions">
@@ -768,6 +848,19 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rolling-merge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.rolling-merge-plus {
+  flex-shrink: 0;
+  font-weight: 800;
+  color: var(--primary, #7c6cf0);
 }
 
 .rolling-merge {

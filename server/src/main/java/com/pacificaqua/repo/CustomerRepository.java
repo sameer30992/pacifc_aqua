@@ -37,6 +37,9 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
       """)
   List<Customer> searchActive(@Param("q") String q);
 
+  /**
+   * Balance filter uses EXISTS (index-friendly) instead of per-row SUM subqueries.
+   */
   @Query("""
       select c from Customer c
       where c.status = com.pacificaqua.domain.enums.EntityStatus.ACTIVE
@@ -48,19 +51,21 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
           :balance is null or :balance = '' or lower(:balance) = 'all'
           or (
             lower(:balance) = 'with'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) > 0
+                and v.balance <> 0
+            )
           )
           or (
             lower(:balance) = 'none'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and not exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) <= 0
+                and v.balance <> 0
+            )
           )
         )
       """)
@@ -80,19 +85,21 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
           :balance is null or :balance = '' or lower(:balance) = 'all'
           or (
             lower(:balance) = 'with'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) > 0
+                and v.balance <> 0
+            )
           )
           or (
             lower(:balance) = 'none'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and not exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) <= 0
+                and v.balance <> 0
+            )
           )
         )
       order by coalesce((
@@ -117,19 +124,21 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
           :balance is null or :balance = '' or lower(:balance) = 'all'
           or (
             lower(:balance) = 'with'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) > 0
+                and v.balance <> 0
+            )
           )
           or (
             lower(:balance) = 'none'
-            and coalesce((
-              select sum(v.balance) from Visit v
+            and not exists (
+              select 1 from Visit v
               where v.customerId = c.id
                 and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
-            ), 0) <= 0
+                and v.balance <> 0
+            )
           )
         )
       order by coalesce((

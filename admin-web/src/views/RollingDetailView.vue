@@ -5,6 +5,7 @@ import http from '@/api/http'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import CustomerCardChip from '@/components/CustomerCardChip.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import ProductQtyPills from '@/components/ProductQtyPills.vue'
 import RollingFormModal from '@/components/RollingFormModal.vue'
 import { apiErrorMessage } from '@/utils/apiError'
 import { useCustomersStore } from '@/stores/customers'
@@ -67,22 +68,17 @@ function crewLabel(crew) {
   return `${driver} + ${crew.helperName || `#${crew.helperUserId}`}`
 }
 
-function linesText(lines) {
-  if (!lines?.length) return '—'
-  return lines.map((l) => `${l.productName} ×${l.qty}`).join(' · ')
+function sessionLoadLines(lines) {
+  return (lines || [])
+    .filter((l) => (Number(l.qtyLifted) || 0) > 0)
+    .map((l) => ({
+      productId: l.productId,
+      productName: l.productName,
+      qty: Number(l.qtyLifted) || 0,
+    }))
 }
 
-function sessionLinesText(lines) {
-  if (!lines?.length) return '—'
-  return (
-    lines
-      .filter((l) => (Number(l.qtyLifted) || 0) > 0)
-      .map((l) => `${l.productName} ×${l.qtyLifted}`)
-      .join(' · ') || '—'
-  )
-}
-
-function mergeDelta(stop) {
+function mergeDeltaLines(stop) {
   const standing = new Map(
     (stop.standingDaily || []).map((l) => [Number(l.productId), Number(l.qty) || 0]),
   )
@@ -90,12 +86,21 @@ function mergeDelta(stop) {
   for (const l of stop.mergedForDate || []) {
     const base = standing.get(Number(l.productId)) || 0
     const qty = Number(l.qty) || 0
-    if (qty > base) extras.push(`${l.productName} ×${qty - base}`)
-    else if (!standing.has(Number(l.productId)) && qty > 0) {
-      extras.push(`${l.productName} ×${qty}`)
+    if (qty > base) {
+      extras.push({
+        productId: l.productId,
+        productName: l.productName,
+        qty: qty - base,
+      })
+    } else if (!standing.has(Number(l.productId)) && qty > 0) {
+      extras.push({
+        productId: l.productId,
+        productName: l.productName,
+        qty,
+      })
     }
   }
-  return extras.length ? extras.join(' · ') : ''
+  return extras
 }
 
 function stopStatus(stop) {
@@ -242,9 +247,11 @@ onMounted(async () => {
         <div class="kpi"><span>Lifted</span><strong>{{ statusStats.lifted }}</strong></div>
         <div class="kpi"><span>Delivered</span><strong>{{ statusStats.delivered }}</strong></div>
         <div class="kpi"><span>Empties</span><strong>{{ statusStats.empties }}</strong></div>
-        <div class="kpi">
+        <div class="kpi rolling-load-kpi">
           <span>Load</span>
-          <strong class="rolling-load-summary">{{ sessionLinesText(detail.todaySession?.lines) }}</strong>
+          <div class="rolling-load-summary">
+            <ProductQtyPills :lines="sessionLoadLines(detail.todaySession?.lines)" tip />
+          </div>
         </div>
       </div>
 
@@ -293,9 +300,17 @@ onMounted(async () => {
                     </span>
                   </span>
                 </td>
-                <td>{{ linesText(isNewOrders ? s.mergedForDate : s.standingDaily) }}</td>
+                <td>
+                  <ProductQtyPills
+                    :lines="isNewOrders ? s.mergedForDate : s.standingDaily"
+                    tip
+                  />
+                </td>
                 <td v-if="!isNewOrders">
-                  <span v-if="mergeDelta(s)" class="rolling-merge">＋ {{ mergeDelta(s) }}</span>
+                  <span v-if="mergeDeltaLines(s).length" class="rolling-merge-row">
+                    <span class="rolling-merge-plus" aria-hidden="true">＋</span>
+                    <ProductQtyPills :lines="mergeDeltaLines(s)" tip />
+                  </span>
                   <span v-else class="muted">—</span>
                 </td>
                 <td>
@@ -392,10 +407,20 @@ onMounted(async () => {
   margin-bottom: 0.25rem;
 }
 
+.rolling-load-kpi {
+  grid-column: 1 / -1;
+}
+
 .rolling-load-summary {
-  font-size: 0.82rem;
-  font-weight: 650;
+  margin-top: 0.2rem;
   line-height: 1.25;
+}
+
+.rolling-load-summary :deep(.order-prods) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
 }
 
 .rolling-queue {
@@ -464,6 +489,19 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rolling-merge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.rolling-merge-plus {
+  flex-shrink: 0;
+  font-weight: 800;
+  color: var(--primary, #7c6cf0);
 }
 
 .rolling-merge {

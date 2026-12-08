@@ -9,8 +9,11 @@ RUN mvn -B verify
 # Runtime
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
-RUN useradd -r -u 10001 appuser \
-  && mkdir -p /app/data/uploads \
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends default-mysql-client \
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd -r -u 10001 appuser \
+  && mkdir -p /app/data/uploads /app/data/backups \
   && chown -R appuser:appuser /app/data
 COPY --from=build /app/target/*.jar /app/app.jar
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh

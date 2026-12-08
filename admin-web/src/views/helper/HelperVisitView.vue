@@ -367,6 +367,12 @@ async function saveVisit() {
     }
     await http.post('/visits', payload)
     trip.recordVisitDelivery(payload.lines, payload.amountPaid)
+    // Refresh rolling next-stop / remaining so home reflects this visit
+    try {
+      await trip.refreshFromServer()
+    } catch {
+      /* home will refresh on mount */
+    }
     showGlassToast(t('successTitle'))
     router.replace({ name: 'helper-home' })
   } catch (e) {
@@ -386,6 +392,19 @@ async function saveVisit() {
 
 <template>
   <div class="screen active visit-dense">
+    <div
+      v-if="saving"
+      class="helper-profile-busy"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div class="helper-profile-busy-card">
+        <span class="helper-profile-spinner" aria-hidden="true" />
+        <span>{{ t('visitSaving') }}</span>
+      </div>
+    </div>
+
     <div class="visit-top">
       <button type="button" class="back-link" aria-label="Back" @click="router.push({ name: 'helper-home' })"></button>
       <h2 class="screen-title">{{ t('newVisitTitle') }}</h2>
@@ -603,7 +622,7 @@ async function saveVisit() {
 
     <div class="visit-save-cta">
       <button type="button" class="full-btn" :disabled="saving" @click="saveVisit">
-        {{ saving ? '…' : t('saveVisit') }}
+        {{ saving ? t('visitSaving') : t('saveVisit') }}
       </button>
     </div>
 

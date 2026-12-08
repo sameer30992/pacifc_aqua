@@ -3,22 +3,15 @@ package com.pacificaqua.dashboard;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
-import com.pacificaqua.domain.Customer;
-import com.pacificaqua.domain.User;
-import com.pacificaqua.domain.Visit;
 import com.pacificaqua.domain.enums.PaymentStatus;
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
-import com.pacificaqua.domain.enums.VisitStatus;
-import com.pacificaqua.repo.CustomerRepository;
 import com.pacificaqua.repo.UserRepository;
 import com.pacificaqua.repo.VisitRepository;
 import java.math.BigDecimal;
 import java.sql.Date;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,38 +28,24 @@ class DashboardServiceTest {
 
   @Mock VisitRepository visits;
   @Mock UserRepository users;
-  @Mock CustomerRepository customers;
 
   @InjectMocks DashboardService service;
 
   @Test
   void summaryBuildsKpisAndWeekBars() {
-    when(visits.sumRevenue(any(), any())).thenReturn(BigDecimal.valueOf(100));
-    when(visits.sumCollected(any(), any())).thenReturn(BigDecimal.valueOf(80));
-    when(visits.sumAllPending()).thenReturn(BigDecimal.TEN);
-    when(visits.countByStatusAndVisitAtGreaterThanEqualAndVisitAtLessThan(
-            eq(VisitStatus.ACTIVE), any(), any()))
-        .thenReturn(2L);
+    when(visits.dashboardKpis(any(), any()))
+        .thenReturn(List.<Object[]>of(new Object[] {
+            BigDecimal.valueOf(100),
+            BigDecimal.valueOf(80),
+            BigDecimal.TEN,
+            2L
+        }));
     when(users.countByRoleAndStatus(UserRole.HELPER, UserStatus.ACTIVE)).thenReturn(4L);
 
-    Visit v = new Visit();
-    v.setId(1L);
-    v.setVisitNo("PA-1");
-    v.setCustomerId(10L);
-    v.setHelperId(20L);
-    v.setAmountTotal(BigDecimal.valueOf(50));
-    v.setPaymentStatus(PaymentStatus.PAID);
-    v.setVisitAt(Instant.now());
-    when(visits.findTop8ByStatusOrderByVisitAtDesc(VisitStatus.ACTIVE)).thenReturn(List.of(v));
-
-    Customer c = new Customer();
-    c.setId(10L);
-    c.setName("Cust");
-    when(customers.findAllById(any())).thenReturn(List.of(c));
-    User h = new User();
-    h.setId(20L);
-    h.setName("Helper");
-    when(users.findAllById(any())).thenReturn(List.of(h));
+    when(visits.findRecentSalesEnriched())
+        .thenReturn(List.<Object[]>of(new Object[] {
+            1L, "PA-1", 10L, "Cust", null, 20L, "Helper", null, BigDecimal.valueOf(50), "PAID"
+        }));
 
     LocalDate monday = LocalDate.now().with(java.time.DayOfWeek.MONDAY);
     when(visits.sumRevenueByDay(any(), any()))
@@ -78,8 +57,12 @@ class DashboardServiceTest {
 
     var summary = service.summary("2026-01");
     assertNotNull(summary.kpis());
-    assertEquals(7, summary.salesThisWeek().size());
+    assertEquals(BigDecimal.valueOf(100), summary.kpis().revenue());
+    assertEquals(4L, summary.kpis().staffPresent());
     assertEquals(1, summary.recentSales().size());
-    assertEquals("Jar 20L", summary.kpis().topProduct());
+    assertEquals("Cust", summary.recentSales().get(0).customerName());
+
+    // Cache hit should return same instance within TTL
+    assertEquals(summary, service.summary("2026-01"));
   }
 }

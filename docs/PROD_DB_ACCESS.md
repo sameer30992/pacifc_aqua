@@ -154,6 +154,59 @@ ssh -i ~/.ssh/ssh-key-2026-11-29.key ubuntu@130.210.16.168 'cd /var/www/pacifica
 
 ---
 
+## 7) Daily MySQL backups
+
+The API runs `mysqldump` daily at **02:00 Asia/Kolkata**, writes gzipped SQL to the `pacific_aqua_backups` volume (`/app/data/backups` in the API container), and keeps the **latest 3** files. Admins can list / download / run-now from **Admin → Backups** (`/admin/backups`).
+
+Env knobs (VM `.env`): `APP_BACKUP_ENABLED`, `APP_BACKUP_RETAIN_COUNT` (see `.env.example`).
+
+**Local Windows note:** if the API runs on the host (not in Docker) and `mysqldump` is not installed, the job auto-falls back to `docker exec pacific-aqua-mysql-local mysqldump …` when JDBC points at loopback. Or set `APP_BACKUP_DOCKER_CONTAINER=pacific-aqua-mysql-local`.
+
+### Restore into local Docker (after UI download)
+
+Local MySQL must be up (`docker compose -f docker-compose.local.yml up -d mysql`). Dump includes `CREATE DATABASE` / `USE` (`--databases`).
+
+```bash
+gunzip -c pacific_aqua_YYYY-MM-DD_HHmmss.sql.gz \
+  | docker exec -i pacific-aqua-mysql-local mysql -uroot -proot
+
+docker exec pacific-aqua-mysql-local mysql -uroot -proot -e \
+  "CREATE USER IF NOT EXISTS 'pacific'@'%' IDENTIFIED BY 'pacific'; GRANT ALL ON pacific_aqua.* TO 'pacific'@'%'; FLUSH PRIVILEGES;"
+```
+
+PowerShell (no `gunzip`):
+
+```powershell
+$in = ".\pacific_aqua_YYYY-MM-DD_HHmmss.sql.gz"
+$out = ".\pacific_aqua_restore.sql"
+$fs = [IO.File]::OpenRead($in)
+$gz = New-Object IO.Compression.GzipStream($fs, [IO.Compression.CompressionMode]::Decompress)
+$os = [IO.File]::Create($out)
+$gz.CopyTo($os); $os.Close(); $gz.Close(); $fs.Close()
+Get-Content $out -Raw | docker exec -i pacific-aqua-mysql-local mysql -uroot -proot
+```
+
+### Restore into prod (disaster only — overwrites live data)
+
+1. Prefer verifying the dump on local first.
+2. Stop writers, restore, start API:
+
+```bash
+cd /var/www/pacificaqua
+set -a && . ./.env && set +a
+sudo docker stop pacific-aqua-api
+# Copy dump onto the VM if needed, then:
+gunzip -c /path/to/pacific_aqua_YYYY-MM-DD_HHmmss.sql.gz \
+  | sudo docker exec -i pacific-aqua-mysql mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD"
+sudo docker start pacific-aqua-api
+```
+
+3. Verify with `SHOW TABLES;` / a recent visit or order.
+
+Download backups periodically to another machine for offsite safety.
+
+---
+
 ## Notes
 
 - Do **not** open `3306` on the Oracle firewall.

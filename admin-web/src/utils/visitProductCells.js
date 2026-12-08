@@ -7,7 +7,8 @@ export function visitProductCells(visitOrLines, visitId = null) {
   const id = visitId ?? visitOrLines?.id ?? 'v'
   const cells = []
   for (const l of lines) {
-    const given = Number(l.qtyDiya || 0)
+    // Visits use qtyDiya; standing daily / order lines use qty
+    const given = l.qtyDiya != null ? Number(l.qtyDiya) : Number(l.qty || 0)
     const empty = Number(l.qtyMila || 0)
     const name = l.productName || l.name || 'Product'
     if (given > 0) {

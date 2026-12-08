@@ -56,8 +56,9 @@ class CustomerServiceTest {
     Customer c = customer(1L, "A");
     Customer c2 = customer(2L, "B");
     when(customers.searchActive(null)).thenReturn(List.of(c, c2));
-    when(visits.sumBalanceGroupedByCustomer(anyList()))
-        .thenReturn(List.of(new Object[] {1L, BigDecimal.TEN}, new Object[] {2L, BigDecimal.ZERO}));
+    // Full catalog uses sumAllActiveBalancesByCustomer (skips zero balances).
+    when(visits.sumAllActiveBalancesByCustomer())
+        .thenReturn(List.<Object[]>of(new Object[] {1L, BigDecimal.TEN}));
 
     assertEquals(1, service.list(null, "with").size());
     assertEquals(1, service.list(null, "none").size());

@@ -60,6 +60,12 @@ const routes = [
         component: () => import('@/views/EmployeesView.vue'),
         meta: { roles: ['SUPERADMIN', 'ADMIN', 'ACCOUNTANT'] },
       },
+      {
+        path: 'backups',
+        name: 'backups',
+        component: () => import('@/views/BackupsView.vue'),
+        meta: { roles: ['SUPERADMIN', 'ADMIN'] },
+      },
       { path: 'profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
     ],
   },
@@ -164,6 +170,7 @@ const routes = [
   { path: '/plant-trips', redirect: '/admin/plant-trips' },
   { path: '/products', redirect: '/admin/products' },
   { path: '/employees', redirect: '/admin/employees' },
+  { path: '/backups', redirect: '/admin/backups' },
   { path: '/profile', redirect: '/admin/profile' },
 ]
 

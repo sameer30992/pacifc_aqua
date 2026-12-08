@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
 import PaAvatar from '@/components/PaAvatar.vue'
-import { canManageStaff, ROLE_LABELS } from '@/utils/rbac'
+import { canEditStaff, canManageStaff, ROLE_LABELS } from '@/utils/rbac'
 
 const route = useRoute()
 const router = useRouter()
@@ -172,6 +172,14 @@ const navAll = [
     icon: '<circle cx="12" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.2 18.5c.6-3 2.8-4.6 5.8-4.6s5.2 1.6 5.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5 7.2h2.8M18.9 5.8v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   },
   {
+    name: 'backups',
+    code: 'Backups',
+    desc: 'MySQL daily dump',
+    tip: 'Database backups',
+    adminOnly: true,
+    icon: '<path d="M6.5 7.5h11v3.2H6.5zM6.5 13.2h11v3.2H6.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4.8v2.7M15 4.8v2.7M9 16.4v2.8M15 16.4v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  },
+  {
     name: 'profile',
     code: 'Profile',
     desc: 'Phone / password',
@@ -181,7 +189,11 @@ const navAll = [
 ]
 
 const nav = computed(() =>
-  navAll.filter((item) => !item.staffOnly || canManageStaff(auth.role)),
+  navAll.filter((item) => {
+    if (item.staffOnly && !canManageStaff(auth.role)) return false
+    if (item.adminOnly && !canEditStaff(auth.role)) return false
+    return true
+  }),
 )
 
 const roleLabel = computed(() => ROLE_LABELS[auth.role] || auth.role || '')

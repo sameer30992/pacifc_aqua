@@ -49,9 +49,10 @@ public class CustomerService {
   @Transactional(readOnly = true)
   public List<CustomerResponse> list(String q, String balanceFilter) {
     List<Customer> list = customers.searchActive(blank(q));
-    Map<Long, BigDecimal> dueByCustomer = sumDueByCustomer(list);
+    // Full-list / autosuggest path: one GROUP BY for all dues (avoid huge IN lists).
+    Map<Long, BigDecimal> dueByCustomer = sumDueForList(list, blank(q) == null);
     return list.stream()
-        .map(c -> toDto(c, dueByCustomer.getOrDefault(c.getId(), BigDecimal.ZERO)))
+        .map(c -> toListDto(c, dueByCustomer.getOrDefault(c.getId(), BigDecimal.ZERO)))
         .filter(c -> {
           if (balanceFilter == null || balanceFilter.isBlank() || "all".equalsIgnoreCase(balanceFilter)) return true;
           if ("with".equalsIgnoreCase(balanceFilter)) return c.outstanding().compareTo(BigDecimal.ZERO) > 0;
@@ -87,7 +88,7 @@ public class CustomerService {
 
     Map<Long, BigDecimal> dueByCustomer = sumDueByCustomer(result.getContent());
     Page<CustomerResponse> mapped = result.map(
-        c -> toDto(c, dueByCustomer.getOrDefault(c.getId(), BigDecimal.ZERO)));
+        c -> toListDto(c, dueByCustomer.getOrDefault(c.getId(), BigDecimal.ZERO)));
     return PageResponse.from(mapped);
   }
 
@@ -140,6 +141,28 @@ public class CustomerService {
         c.getCreatedAt());
   }
 
+  /** List/cache payloads omit notes (NON_NULL) to cut JSON size. */
+  private CustomerResponse toListDto(Customer c, BigDecimal outstanding) {
+    return new CustomerResponse(
+        c.getId(), c.getName(), c.getPhone(), c.getCityArea(), c.getType(), c.getCardNo(),
+        null, c.getRouteHelperId(), c.getAvatarPath(), c.getStatus(), outstanding,
+        c.getCreatedAt());
+  }
+
+  private Map<Long, BigDecimal> sumDueForList(List<Customer> list, boolean fullCatalog) {
+    if (list == null || list.isEmpty()) {
+      return Map.of();
+    }
+    if (fullCatalog || list.size() > 80) {
+      Map<Long, BigDecimal> dues = new HashMap<>();
+      for (Object[] row : visits.sumAllActiveBalancesByCustomer()) {
+        putDue(dues, row);
+      }
+      return dues;
+    }
+    return sumDueByCustomer(list);
+  }
+
   private Map<Long, BigDecimal> sumDueByCustomer(List<Customer> list) {
     Map<Long, BigDecimal> dues = new HashMap<>();
     if (list == null || list.isEmpty()) {
@@ -147,13 +170,17 @@ public class CustomerService {
     }
     List<Long> ids = list.stream().map(Customer::getId).collect(Collectors.toList());
     for (Object[] row : visits.sumBalanceGroupedByCustomer(ids)) {
-      Long customerId = (Long) row[0];
-      BigDecimal balance = row[1] instanceof BigDecimal
-          ? (BigDecimal) row[1]
-          : BigDecimal.valueOf(((Number) row[1]).doubleValue());
-      dues.put(customerId, balance);
+      putDue(dues, row);
     }
     return dues;
+  }
+
+  private static void putDue(Map<Long, BigDecimal> dues, Object[] row) {
+    Long customerId = ((Number) row[0]).longValue();
+    BigDecimal balance = row[1] instanceof BigDecimal
+        ? (BigDecimal) row[1]
+        : new BigDecimal(row[1].toString());
+    dues.put(customerId, balance);
   }
 
   private static String blank(String s) {

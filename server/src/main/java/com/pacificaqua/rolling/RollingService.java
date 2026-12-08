@@ -428,6 +428,19 @@ public class RollingService {
    */
   @Transactional(readOnly = true)
   public Optional<RollingSession> findOpenSessionForUser(Long userId) {
+    return findAssignedRollingIdForUser(userId)
+        .flatMap(
+            rid ->
+                sessions.findFirstByRollingIdAndStatusOrderByStartedAtDesc(
+                    rid, RollingSessionStatus.LOADED));
+  }
+
+  /**
+   * Active rolling the user is crewed on today (driver/helper), if any. Used to stamp visits so
+   * queue progress advances even when the van is still a legacy plant trip.
+   */
+  @Transactional(readOnly = true)
+  public Optional<Long> findAssignedRollingIdForUser(Long userId) {
     LocalDate day = today();
     List<RollingCrew> mine = crews.findByUserForDay(userId, day);
     if (mine.isEmpty()) return Optional.empty();
@@ -435,8 +448,7 @@ public class RollingService {
     if (crew == null) return Optional.empty();
     Rolling rolling = rollings.findById(crew.getRollingId()).orElse(null);
     if (rolling == null || !rolling.isActive()) return Optional.empty();
-    return sessions.findFirstByRollingIdAndStatusOrderByStartedAtDesc(
-        crew.getRollingId(), RollingSessionStatus.LOADED);
+    return Optional.of(rolling.getId());
   }
 
   @Transactional(readOnly = true)

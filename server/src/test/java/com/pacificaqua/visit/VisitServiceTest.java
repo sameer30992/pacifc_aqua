@@ -89,6 +89,7 @@ class VisitServiceTest {
     when(em.createNativeQuery("SELECT last_seq FROM visit_sequences WHERE id = 1"))
         .thenReturn(visitSeqSelect);
     when(visitSeqSelect.getSingleResult()).thenReturn(1);
+    when(rollingService.findAssignedRollingIdForUser(any())).thenReturn(Optional.empty());
   }
 
   @AfterEach
@@ -101,8 +102,9 @@ class VisitServiceTest {
     SecurityTestSupport.authenticate(SecurityTestSupport.helper(9L));
     Visit v = visit(1L);
     Page<Visit> page = new PageImpl<>(List.of(v));
-    when(visits.search(any(), any(), any(), any(), any(), eq(9L), any(), any(), any(Pageable.class)))
+    when(visits.searchSimple(any(), any(), any(), eq(9L), any(), any(Pageable.class)))
         .thenReturn(page);
+    when(visits.findWithLinesByIdIn(any())).thenReturn(List.of(v));
     when(customers.findAllById(any())).thenReturn(List.of(customer()));
     when(users.findAllById(any())).thenReturn(List.of(helper(9L)));
     assertEquals(1, service.list(null, null, null, null, null, null, null, null, 0, 20).content().size());

@@ -11,12 +11,14 @@ public class AppProperties {
   private final Cookie cookie = new Cookie();
   private final Upload upload = new Upload();
   private final Fcm fcm = new Fcm();
+  private final Backup backup = new Backup();
 
   public Jwt getJwt() { return jwt; }
   public Cors getCors() { return cors; }
   public Cookie getCookie() { return cookie; }
   public Upload getUpload() { return upload; }
   public Fcm getFcm() { return fcm; }
+  public Backup getBackup() { return backup; }
 
   public static class Jwt {
     private String secret;
@@ -71,5 +73,36 @@ public class AppProperties {
     public void setCredentialsPath(String credentialsPath) { this.credentialsPath = credentialsPath; }
     public String getCredentialsJson() { return credentialsJson; }
     public void setCredentialsJson(String credentialsJson) { this.credentialsJson = credentialsJson; }
+  }
+
+  public static class Backup {
+    /** Directory for gzipped mysqldump files. */
+    private String dir = "./data/backups";
+    /** Keep only the newest N backup files. */
+    private int retainCount = 3;
+    /** Spring cron (Asia/Kolkata zone applied on the scheduler). */
+    private String cron = "0 0 2 * * *";
+    private boolean enabled = true;
+    /** mysqldump binary name or absolute path. */
+    private String mysqldumpPath = "mysqldump";
+    /**
+     * When set, dump via {@code docker exec <container> mysqldump …} (no local client needed).
+     * Empty = try local mysqldump; on missing binary + loopback JDBC host, fall back to
+     * {@code pacific-aqua-mysql-local}.
+     */
+    private String dockerContainer = "";
+
+    public String getDir() { return dir; }
+    public void setDir(String dir) { this.dir = dir; }
+    public int getRetainCount() { return retainCount; }
+    public void setRetainCount(int retainCount) { this.retainCount = retainCount; }
+    public String getCron() { return cron; }
+    public void setCron(String cron) { this.cron = cron; }
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public String getMysqldumpPath() { return mysqldumpPath; }
+    public void setMysqldumpPath(String mysqldumpPath) { this.mysqldumpPath = mysqldumpPath; }
+    public String getDockerContainer() { return dockerContainer; }
+    public void setDockerContainer(String dockerContainer) { this.dockerContainer = dockerContainer; }
   }
 }

@@ -51,6 +51,30 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       @Param("productId") Long productId,
       Pageable pageable);
 
+  /** Fast path when text/area/product filters are absent (desk default). */
+  @Query("""
+      select v from Visit v
+      where v.visitAt >= :from and v.visitAt < :to
+        and (:status is null or v.paymentStatus = :status)
+        and (:helperId is null or v.helperId = :helperId)
+        and (:tripId is null or v.plantTripId = :tripId)
+      order by v.visitAt desc
+      """)
+  Page<Visit> searchSimple(
+      @Param("from") Instant from,
+      @Param("to") Instant to,
+      @Param("status") PaymentStatus status,
+      @Param("helperId") Long helperId,
+      @Param("tripId") Long tripId,
+      Pageable pageable);
+
+  @Query("""
+      select distinct v from Visit v
+      left join fetch v.lines
+      where v.id in :ids
+      """)
+  List<Visit> findWithLinesByIdIn(@Param("ids") Collection<Long> ids);
+
   List<Visit> findByCustomerIdAndStatusAndVisitAtGreaterThanEqualAndVisitAtLessThanOrderByVisitAtAsc(
       Long customerId, VisitStatus status, Instant from, Instant to);
 
@@ -105,6 +129,16 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       """)
   List<Object[]> sumBalanceGroupedByCustomer(@Param("customerIds") Collection<Long> customerIds);
 
+  /** Full outstanding map — prefer over large IN-lists when hydrating every customer. */
+  @Query("""
+      select v.customerId, coalesce(sum(v.balance), 0)
+      from Visit v
+      where v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.balance <> 0
+      group by v.customerId
+      """)
+  List<Object[]> sumAllActiveBalancesByCustomer();
+
   @Query("""
       select coalesce(sum(v.amountTotal), 0) from Visit v
       where v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
@@ -122,12 +156,51 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
   @Query("""
       select coalesce(sum(v.balance), 0) from Visit v
       where v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+        and v.balance <> 0
       """)
   BigDecimal sumAllPending();
+
+  /**
+   * Single-scan dashboard KPIs: [revenue, collected, pendingAll, visitCountInWindow].
+   * Pending is all-time outstanding; revenue/collected/count are windowed.
+   */
+  @Query(
+      value =
+          """
+          select
+            coalesce(sum(case when visit_at >= :from and visit_at < :to then amount_total else 0 end), 0),
+            coalesce(sum(case when visit_at >= :from and visit_at < :to then amount_paid else 0 end), 0),
+            coalesce(sum(case when balance <> 0 then balance else 0 end), 0),
+            coalesce(sum(case when visit_at >= :from and visit_at < :to then 1 else 0 end), 0)
+          from visits
+          where status = 'ACTIVE'
+          """,
+      nativeQuery = true)
+  List<Object[]> dashboardKpis(@Param("from") Instant from, @Param("to") Instant to);
 
   long countByStatusAndVisitAtGreaterThanEqualAndVisitAtLessThan(VisitStatus status, Instant from, Instant to);
 
   List<Visit> findTop8ByStatusOrderByVisitAtDesc(VisitStatus status);
+
+  /**
+   * Recent sales with customer/helper names in one round-trip.
+   * Columns: visitId, visitNo, customerId, customerName, customerAvatar,
+   * helperId, helperName, helperAvatar, amountTotal, paymentStatus
+   */
+  @Query(
+      value =
+          """
+          select v.id, v.visit_no, v.customer_id, c.name, c.avatar_path,
+                 v.helper_id, u.name, u.avatar_path, v.amount_total, v.payment_status
+          from visits v
+          left join customers c on c.id = v.customer_id
+          left join users u on u.id = v.helper_id
+          where v.status = 'ACTIVE'
+          order by v.visit_at desc
+          limit 8
+          """,
+      nativeQuery = true)
+  List<Object[]> findRecentSalesEnriched();
 
   @Query(
       value =

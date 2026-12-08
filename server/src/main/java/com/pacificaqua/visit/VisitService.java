@@ -108,28 +108,46 @@ public class VisitService {
     }
     int pageNo = Math.max(page, 0);
     int pageSize = Math.min(Math.max(size, 1), 100);
-    Page<Visit> result =
-        visits.search(
+    String areaFilter = blank(area);
+    boolean simple = query == null && areaFilter == null && productId == null;
+    PageRequest pageable = PageRequest.of(pageNo, pageSize);
+    Page<Visit> result = simple
+        ? visits.searchSimple(fromTs, toTs, status, scopedHelperId, tripId, pageable)
+        : visits.search(
             fromTs,
             toTs,
             query,
             status,
-            blank(area),
+            areaFilter,
             scopedHelperId,
             tripId,
             productId,
-            PageRequest.of(pageNo, pageSize));
-    List<Visit> content = result.getContent();
-    // Touch lines once in this session to avoid per-visit lazy queries in toDto.
-    for (Visit v : content) {
-      v.getLines().size();
-    }
+            pageable);
+    List<Visit> content = hydrateLines(result.getContent());
     return new PageResponse<>(
         toDtoList(content),
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  /** Batch-fetch lines to avoid per-visit lazy selects. */
+  private List<Visit> hydrateLines(List<Visit> pageContent) {
+    if (pageContent == null || pageContent.isEmpty()) {
+      return List.of();
+    }
+    List<Long> ids = pageContent.stream().map(Visit::getId).toList();
+    Map<Long, Visit> withLines = new HashMap<>();
+    for (Visit v : visits.findWithLinesByIdIn(ids)) {
+      withLines.put(v.getId(), v);
+    }
+    List<Visit> ordered = new ArrayList<>(ids.size());
+    for (Long id : ids) {
+      Visit v = withLines.get(id);
+      if (v != null) ordered.add(v);
+    }
+    return ordered;
   }
 
   /** Accepts YYYY-MM-DD or ISO date-time (e.g. 2026-11-30T00:00:00+05:30). */
@@ -219,6 +237,9 @@ public class VisitService {
         // Rebuild delivered from active visits so van stock reflects earlier drops on this trip
         openTrip = rebuildVanFromVisits(openTrip);
       }
+      // Still on a rolling route (crew) but van loaded via legacy plant trip — stamp rolling so
+      // next-stop / queue progress counts this visit.
+      rollingService.findAssignedRollingIdForUser(helperId).ifPresent(visit::setRollingId);
     }
 
     List<LineRequest> lineReqs = req.lines() == null ? List.of() : req.lines();

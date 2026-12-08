@@ -28,8 +28,10 @@ export const useTripStore = defineStore('trip', () => {
   const startedAt = ref(null)
   const loading = ref(false)
 
-  const vanLeftItems = computed(() =>
-    lines.value
+  const vanLeftItems = computed(() => {
+    // After plant return the van is empty — don't keep showing pre-close leftover.
+    if (state.value !== 'loaded') return []
+    return lines.value
       .map((l) => {
         const qty = Math.max(0, (l.qtyLifted || 0) - (l.qtyDelivered || 0))
         return qty > 0
@@ -42,8 +44,8 @@ export const useTripStore = defineStore('trip', () => {
             }
           : null
       })
-      .filter(Boolean),
-  )
+      .filter(Boolean)
+  })
 
   const vanFullLeft = computed(
     () => vanLeftItems.value.map((l) => `${l.qty} ${l.label}`).join(' · ') || '—',
@@ -174,6 +176,40 @@ export const useTripStore = defineStore('trip', () => {
     return true
   }
 
+  /** Hydrate van from a legacy plant trip. keepRolling preserves queue assignment. */
+  function applyPlantTrip(data, { keepRolling = false } = {}) {
+    if (!data) return
+    const sameTrip = Number(tripId.value) === Number(data.id)
+    const prevByProduct = new Map(
+      (sameTrip ? lines.value : []).map((l) => [Number(l.productId), l]),
+    )
+    state.value = 'loaded'
+    // Return/close must hit plant-trips API while van is a plant trip
+    mode.value = 'legacy'
+    tripId.value = data.id
+    startedAt.value = data.startedAt || startedAt.value
+    if (!keepRolling) {
+      nextStop.value = null
+      rollingId.value = null
+      rollingName.value = ''
+    }
+    lockUserId.value = null
+    lockUserName.value = ''
+    lines.value = (data.lines || []).map((l) => {
+      const prev = prevByProduct.get(Number(l.productId))
+      const serverDelivered = l.qtyDelivered || 0
+      const localDelivered = prev?.qtyDelivered || 0
+      return {
+        productId: Number(l.productId),
+        productName: l.productName,
+        qtyLifted: l.qtyLifted || 0,
+        qtyDelivered: Math.max(serverDelivered, localDelivered),
+        qtyReturnedFull: l.qtyReturnedFull || 0,
+        qtyEmpties: Math.max(l.qtyEmpties || 0, prev?.qtyEmpties || 0),
+      }
+    })
+  }
+
   async function refreshFromServer() {
     loading.value = true
     try {
@@ -183,24 +219,31 @@ export const useTripStore = defineStore('trip', () => {
       if (next.status === 200 && next.data && !next.data.message) {
         applyNextStopPayload(next.data)
         if (!next.data.openSession) {
-          // No LOADED session on server — drop stale local trip id (incl. CLOSED)
-          // so plant-out does not lock/reuse a closed session.
-          if (state.value === 'closed' || mode.value === 'rolling') {
-            state.value = state.value === 'closed' ? 'closed' : 'none'
+          // No LOADED rolling session — clear stale rolling session id, then fall through
+          // to legacy plant-trip hydrate while keeping rollingId/nextStop for the queue.
+          if (mode.value === 'rolling' && state.value !== 'closed') {
             tripId.value = null
-            if (state.value !== 'closed') {
-              lines.value = []
-            }
-            mode.value = 'rolling'
             lockUserId.value = null
             lockUserName.value = ''
+          }
+          const plant = await http.get('/plant-trips/mine/open', {
+            validateStatus: (s) => s === 200 || s === 204,
+          })
+          if (plant.status === 200 && plant.data) {
+            applyPlantTrip(plant.data, { keepRolling: true })
+          } else if (state.value === 'closed') {
+            /* keep closed until new trip */
+          } else if (mode.value === 'rolling') {
+            state.value = 'none'
+            lines.value = []
+            mode.value = 'rolling'
           }
         }
         persist()
         return
       }
 
-      // Fallback: legacy plant trip
+      // Fallback: legacy plant trip (no rolling assignment)
       const { data, status } = await http.get('/plant-trips/mine/open', {
         validateStatus: (s) => s === 200 || s === 204,
       })
@@ -219,26 +262,7 @@ export const useTripStore = defineStore('trip', () => {
           lines.value = []
         }
       } else {
-        const sameTrip = Number(tripId.value) === Number(data.id)
-        const prevByProduct = new Map(
-          (sameTrip ? lines.value : []).map((l) => [Number(l.productId), l]),
-        )
-        state.value = 'loaded'
-        tripId.value = data.id
-        startedAt.value = data.startedAt || null
-        lines.value = (data.lines || []).map((l) => {
-          const prev = prevByProduct.get(Number(l.productId))
-          const serverDelivered = l.qtyDelivered || 0
-          const localDelivered = prev?.qtyDelivered || 0
-          return {
-            productId: Number(l.productId),
-            productName: l.productName,
-            qtyLifted: l.qtyLifted || 0,
-            qtyDelivered: Math.max(serverDelivered, localDelivered),
-            qtyReturnedFull: l.qtyReturnedFull || 0,
-            qtyEmpties: Math.max(l.qtyEmpties || 0, prev?.qtyEmpties || 0),
-          }
-        })
+        applyPlantTrip(data, { keepRolling: false })
       }
       persist()
     } finally {
@@ -361,6 +385,13 @@ export const useTripStore = defineStore('trip', () => {
     emptiesInVan.value = 0
     lockUserId.value = null
     lockUserName.value = ''
+    // Mark returned full stock so any leftover display math is zeroed
+    for (const row of lines.value) {
+      const returned = (returnLines || []).find((l) => Number(l.productId) === Number(row.productId))
+      row.qtyReturnedFull = returned?.qtyReturnedFull ?? Math.max(0, (row.qtyLifted || 0) - (row.qtyDelivered || 0))
+      row.qtyDelivered = row.qtyLifted || 0
+    }
+    nextStop.value = null
     persist()
     return data
   }
