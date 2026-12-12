@@ -11,6 +11,7 @@ const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
 const summary = ref(null)
 const rollings = ref([])
+const loading = ref(true)
 const error = ref('')
 
 function inr(n) {
@@ -41,6 +42,8 @@ function helperPerson(row) {
 }
 
 onMounted(async () => {
+  loading.value = true
+  error.value = ''
   try {
     await Promise.all([
       customersStore.ensureLoaded(),
@@ -54,6 +57,8 @@ onMounted(async () => {
     rollings.value = (rollingRes.data || []).filter((r) => r.active).slice(0, 6)
   } catch (e) {
     error.value = e.response?.data?.message || 'Failed to load dashboard'
+  } finally {
+    loading.value = false
   }
 })
 </script>
@@ -73,7 +78,58 @@ onMounted(async () => {
 
     <p v-if="error" class="form-banner-error">{{ error }}</p>
 
-    <template v-if="summary">
+    <div
+      v-if="loading"
+      class="sumup-skel"
+      aria-busy="true"
+      aria-live="polite"
+      aria-label="Loading SUM UP"
+    >
+      <div class="kpi-grid">
+        <div v-for="n in 6" :key="`kpi-${n}`" class="kpi sumup-skel-kpi" aria-hidden="true">
+          <span class="sumup-skel-bar sumup-skel-w-45 sumup-skel-h-xs" />
+          <span class="sumup-skel-bar sumup-skel-w-55 sumup-skel-h-lg" />
+        </div>
+      </div>
+
+      <div class="ledger-head sumup-skel-section-head" aria-hidden="true">
+        <span class="sumup-skel-bar sumup-skel-w-30 sumup-skel-h-sm" />
+      </div>
+      <div class="table-wrap">
+        <table class="data-table sumup-skel-table">
+          <thead>
+            <tr>
+              <th>Visit</th>
+              <th>Customer</th>
+              <th>Helper</th>
+              <th>Amount</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="n in 5" :key="`row-${n}`" aria-hidden="true">
+              <td><span class="sumup-skel-bar sumup-skel-w-50 sumup-skel-h-sm" /></td>
+              <td>
+                <span class="sumup-skel-person">
+                  <span class="sumup-skel-avatar" />
+                  <span class="sumup-skel-bar sumup-skel-w-60 sumup-skel-h-sm" />
+                </span>
+              </td>
+              <td>
+                <span class="sumup-skel-person">
+                  <span class="sumup-skel-avatar" />
+                  <span class="sumup-skel-bar sumup-skel-w-50 sumup-skel-h-sm" />
+                </span>
+              </td>
+              <td><span class="sumup-skel-bar sumup-skel-w-40 sumup-skel-h-sm" /></td>
+              <td><span class="sumup-skel-bar sumup-skel-w-35 sumup-skel-h-sm" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <template v-else-if="summary">
       <div class="kpi-grid">
         <div class="kpi"><span>Revenue</span><strong>{{ inr(summary.kpis.revenue) }}</strong></div>
         <div class="kpi"><span>Collected</span><strong>{{ inr(summary.kpis.collected) }}</strong></div>
@@ -171,5 +227,75 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+}
+
+.sumup-skel-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 4.6rem;
+  justify-content: center;
+}
+
+.sumup-skel-section-head {
+  margin-top: 0.85rem;
+  margin-bottom: 0.35rem;
+}
+
+.sumup-skel-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.sumup-skel-bar,
+.sumup-skel-avatar {
+  display: block;
+  background: linear-gradient(
+    90deg,
+    rgba(167, 139, 250, 0.12) 0%,
+    rgba(167, 139, 250, 0.2) 40%,
+    rgba(255, 255, 255, 0.65) 50%,
+    rgba(167, 139, 250, 0.2) 60%,
+    rgba(167, 139, 250, 0.12) 100%
+  );
+  background-size: 200% 100%;
+  animation: sumup-skel-shimmer 1.25s ease-in-out infinite;
+  border-radius: 0.4rem;
+}
+
+.sumup-skel-avatar {
+  width: 1.7rem;
+  height: 1.7rem;
+  min-width: 1.7rem;
+  border-radius: 999px;
+}
+
+.sumup-skel-h-xs { height: 0.45rem; }
+.sumup-skel-h-sm { height: 0.7rem; }
+.sumup-skel-h-lg { height: 1.25rem; }
+.sumup-skel-w-30 { width: 30%; }
+.sumup-skel-w-35 { width: 35%; }
+.sumup-skel-w-40 { width: 40%; }
+.sumup-skel-w-45 { width: 45%; }
+.sumup-skel-w-50 { width: 50%; }
+.sumup-skel-w-55 { width: 55%; }
+.sumup-skel-w-60 { width: 60%; }
+
+.sumup-skel-table td {
+  vertical-align: middle;
+}
+
+@keyframes sumup-skel-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sumup-skel-bar,
+  .sumup-skel-avatar {
+    animation: none;
+  }
 }
 </style>

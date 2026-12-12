@@ -1,0 +1,64 @@
+# Local full stack: MySQL + API + admin web (HTTP)
+# Usage:
+#   docker compose -f docker-compose.local.yml up -d --build
+# Host MySQL80 often owns 3306, so local Docker MySQL is on 3307.
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: pacific-aqua-mysql-local
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: pacific_aqua
+      MYSQL_USER: pacific
+      MYSQL_PASSWORD: pacific
+    volumes:
+      - pacific_aqua_mysql_local:/var/lib/mysql
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: ./server
+    container_name: pacific-aqua-api-local
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/pacific_aqua?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
+      SPRING_DATASOURCE_USERNAME: pacific
+      SPRING_DATASOURCE_PASSWORD: pacific
+      APP_JWT_SECRET: pacific-aqua-dev-secret-change-me-32chars-min
+      APP_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080,http://localhost,http://127.0.0.1
+      APP_COOKIE_SECURE: "false"
+      APP_COOKIE_SAME_SITE: Lax
+      APP_UPLOAD_DIR: /app/data/uploads
+      APP_BACKUP_DIR: /app/data/backups
+      APP_BACKUP_RETAIN_COUNT: "3"
+      APP_BACKUP_ENABLED: "true"
+      APP_FCM_ENABLED: "false"
+    volumes:
+      - pacific_aqua_uploads_local:/app/data
+      - pacific_aqua_backups_local:/app/data/backups
+
+  web:
+    build:
+      context: ./admin-web
+      dockerfile: Dockerfile.local
+    container_name: pacific-aqua-web-local
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+
+volumes:
+  pacific_aqua_mysql_local:
+  pacific_aqua_uploads_local:
+  pacific_aqua_backups_local:
