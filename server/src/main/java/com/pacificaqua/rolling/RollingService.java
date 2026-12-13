@@ -64,7 +64,83 @@ public class RollingService {
   @Transactional(readOnly = true)
   public List<RollingSummaryResponse> list() {
     requireDeskOrField();
-    return rollings.findByActiveTrueOrderByNameAsc().stream().map(this::toSummary).toList();
+    LocalDate day = today();
+    List<Rolling> active = rollings.findByActiveTrueOrderByNameAsc();
+    if (active.isEmpty()) return List.of();
+
+    List<Long> ids = active.stream().map(Rolling::getId).toList();
+    Map<Long, List<RollingStop>> stopsByRolling = new HashMap<>();
+    for (RollingStop s : stops.findByRollingIdInOrderByRollingIdAscSortOrderAscIdAsc(ids)) {
+      stopsByRolling.computeIfAbsent(s.getRollingId(), k -> new ArrayList<>()).add(s);
+    }
+
+    Map<Long, Set<Long>> visitedByRolling = new HashMap<>();
+    Instant from = day.atStartOfDay(ZONE).toInstant();
+    Instant to = day.plusDays(1).atStartOfDay(ZONE).toInstant();
+    for (Object[] row : visits.findVisitedCustomerIdsForRollings(ids, from, to)) {
+      if (row[0] == null || row[1] == null) continue;
+      Long rid = ((Number) row[0]).longValue();
+      Long cid = ((Number) row[1]).longValue();
+      visitedByRolling.computeIfAbsent(rid, k -> new HashSet<>()).add(cid);
+    }
+
+    Map<Long, RollingSession> sessionByRolling = new HashMap<>();
+    for (RollingSession s : sessions.findByRollingIdInAndSessionDate(ids, day)) {
+      sessionByRolling.put(s.getRollingId(), s);
+    }
+
+    Map<Long, List<RollingCrew>> crewsByRolling = new HashMap<>();
+    for (RollingCrew c : crews.findCrewCandidatesForRollings(ids, day)) {
+      crewsByRolling.computeIfAbsent(c.getRollingId(), k -> new ArrayList<>()).add(c);
+    }
+
+    Set<Long> userIds = new HashSet<>();
+    Map<Long, RollingCrew> resolvedCrew = new HashMap<>();
+    for (Long rid : ids) {
+      RollingCrew crew = resolveCrewPreference(crewsByRolling.getOrDefault(rid, List.of()), day);
+      if (crew != null) {
+        resolvedCrew.put(rid, crew);
+        if (crew.getDriverUserId() != null) userIds.add(crew.getDriverUserId());
+        if (crew.getHelperUserId() != null) userIds.add(crew.getHelperUserId());
+      }
+    }
+    Map<Long, String> userNames = new HashMap<>();
+    if (!userIds.isEmpty()) {
+      for (User u : users.findAllById(userIds)) {
+        userNames.put(u.getId(), u.getName());
+      }
+    }
+
+    List<RollingSummaryResponse> out = new ArrayList<>(active.size());
+    for (Rolling r : active) {
+      List<RollingStop> queue = stopsByRolling.getOrDefault(r.getId(), List.of());
+      Set<Long> visited = visitedByRolling.getOrDefault(r.getId(), Set.of());
+      int done = (int) queue.stream().filter(s -> visited.contains(s.getCustomerId())).count();
+      RollingSession session = sessionByRolling.get(r.getId());
+      RollingCrew crew = resolvedCrew.get(r.getId());
+      CrewResponse crewDto =
+          crew == null
+              ? new CrewResponse(null, null, null, null)
+              : new CrewResponse(
+                  crew.getDriverUserId(),
+                  userNames.get(crew.getDriverUserId()),
+                  crew.getHelperUserId(),
+                  crew.getHelperUserId() == null ? null : userNames.get(crew.getHelperUserId()));
+      out.add(
+          new RollingSummaryResponse(
+              r.getId(),
+              r.getName(),
+              r.getType(),
+              r.isRepeatDaily(),
+              r.getForDate(),
+              r.isActive(),
+              crewDto,
+              queue.size(),
+              done,
+              queue.size() - done,
+              session == null ? null : session.getStatus().name()));
+    }
+    return out;
   }
 
   @Transactional(readOnly = true)
@@ -286,12 +362,15 @@ public class RollingService {
       for (RollingSessionLine existing : session.getLines()) {
         previousLifted.merge(existing.getProductId(), existing.getQtyLifted(), Integer::sum);
       }
+      Set<Long> restoreIds = new HashSet<>(previousLifted.keySet());
+      Map<Long, Product> restoreProducts = loadProductsById(restoreIds);
       // Put previous lift back so re-load can re-validate against plant stock.
       for (Map.Entry<Long, Integer> e : previousLifted.entrySet()) {
         if (e.getValue() <= 0) continue;
-        products
-            .findById(e.getKey())
-            .ifPresent(p -> p.setStock((p.getStock() == null ? 0 : p.getStock()) + e.getValue()));
+        Product p = restoreProducts.get(e.getKey());
+        if (p != null) {
+          p.setStock((p.getStock() == null ? 0 : p.getStock()) + e.getValue());
+        }
       }
     }
 
@@ -306,9 +385,10 @@ public class RollingService {
     if (newLifted.isEmpty()) {
       throw ApiException.badRequest("Add at least one product qty");
     }
+    Map<Long, Product> productById = loadProductsById(newLifted.keySet());
     for (Map.Entry<Long, Integer> e : newLifted.entrySet()) {
-      Product product =
-          products.findById(e.getKey()).orElseThrow(() -> ApiException.notFound("Product not found"));
+      Product product = productById.get(e.getKey());
+      if (product == null) throw ApiException.notFound("Product not found");
       int left = product.getStock() == null ? 0 : Math.max(0, product.getStock());
       if (e.getValue() > left) {
         throw ApiException.badRequest(
@@ -325,10 +405,8 @@ public class RollingService {
     }
     for (SessionLineRequest line : req.lines()) {
       if (line.qtyLifted() == null || line.qtyLifted() <= 0) continue;
-      Product product =
-          products
-              .findById(line.productId())
-              .orElseThrow(() -> ApiException.notFound("Product not found"));
+      Product product = productById.get(line.productId());
+      if (product == null) throw ApiException.notFound("Product not found");
       RollingSessionLine l = new RollingSessionLine();
       l.setProductId(line.productId());
       l.setQtyLifted(line.qtyLifted());
@@ -536,7 +614,6 @@ public class RollingService {
   @Transactional(readOnly = true)
   public List<DailyLineResponse> effectiveProducts(Long customerId, LocalDate day) {
     Map<Long, Integer> qty = new LinkedHashMap<>();
-    Map<Long, String> names = new HashMap<>();
     for (CustomerDailyLine d : dailyLines.findByCustomerIdOrderByIdAsc(customerId)) {
       qty.merge(d.getProductId(), d.getQty(), Integer::sum);
     }
@@ -551,9 +628,7 @@ public class RollingService {
         qty.merge(ol.getProductId(), ol.getQty(), Integer::sum);
       }
     }
-    for (Long pid : qty.keySet()) {
-      products.findById(pid).ifPresent(p -> names.put(pid, p.getName()));
-    }
+    Map<Long, String> names = productNamesById(qty.keySet());
     return qty.entrySet().stream()
         .map(e -> new DailyLineResponse(e.getKey(), names.getOrDefault(e.getKey(), "#" + e.getKey()), e.getValue()))
         .toList();
@@ -870,10 +945,11 @@ public class RollingService {
   }
 
   private SessionResponse toSession(RollingSession s) {
-    Map<Long, String> names = new HashMap<>();
+    Set<Long> productIds = new HashSet<>();
     for (RollingSessionLine l : s.getLines()) {
-      products.findById(l.getProductId()).ifPresent(p -> names.put(p.getId(), p.getName()));
+      productIds.add(l.getProductId());
     }
+    Map<Long, String> names = productNamesById(productIds);
     String lockName =
         s.getLoadLockUserId() == null
             ? null
@@ -903,5 +979,22 @@ public class RollingService {
         lockName,
         s.getLoadLockHeldAt(),
         lines);
+  }
+
+  private Map<Long, Product> loadProductsById(Collection<Long> ids) {
+    Map<Long, Product> map = new HashMap<>();
+    if (ids == null || ids.isEmpty()) return map;
+    for (Product p : products.findAllById(ids)) {
+      map.put(p.getId(), p);
+    }
+    return map;
+  }
+
+  private Map<Long, String> productNamesById(Collection<Long> ids) {
+    Map<Long, String> names = new HashMap<>();
+    for (Product p : loadProductsById(ids).values()) {
+      names.put(p.getId(), p.getName());
+    }
+    return names;
   }
 }

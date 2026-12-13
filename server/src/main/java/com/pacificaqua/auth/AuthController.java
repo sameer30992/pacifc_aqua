@@ -7,7 +7,6 @@ import com.pacificaqua.auth.AuthDtos.SessionResponse;
 import com.pacificaqua.auth.AuthDtos.SignupRequest;
 import com.pacificaqua.auth.AuthDtos.UserDto;
 import com.pacificaqua.common.ApiException;
-import com.pacificaqua.repo.UserRepository;
 import com.pacificaqua.security.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,12 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/auth")
 public class AuthController {
   private final AuthService authService;
-  private final UserRepository users;
   private final AuthCookieService cookies;
 
-  public AuthController(AuthService authService, UserRepository users, AuthCookieService cookies) {
+  public AuthController(AuthService authService, AuthCookieService cookies) {
     this.authService = authService;
-    this.users = users;
     this.cookies = cookies;
   }
 
@@ -84,9 +81,7 @@ public class AuthController {
   @GetMapping("/me")
   public UserDto me() {
     UserPrincipal principal = SecurityUtils.requireUser();
-    return users.findById(principal.getId())
-        .map(AuthService::toDto)
-        .orElseThrow();
+    return AuthService.toDto(principal);
   }
 
   @PutMapping("/profile")

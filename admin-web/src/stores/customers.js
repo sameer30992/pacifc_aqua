@@ -33,6 +33,7 @@ export const useCustomersStore = defineStore('customers', () => {
   const loading = ref(false)
   const syncing = ref(false)
   let refreshPromise = null
+  let fetchPromise = null
 
   const list = computed(() => items.value)
 
@@ -88,21 +89,26 @@ export const useCustomersStore = defineStore('customers', () => {
   }
 
   async function fetchAll() {
-    loading.value = true
-    try {
-      const [listRes, metaRes] = await Promise.all([
-        http.get('/customers'),
-        http.get('/customers/sync-meta'),
-      ])
-      replaceAll(listRes.data || [], {
-        customersRevision: metaRes.data?.customersRevision,
-        balancesRevision: metaRes.data?.balancesRevision,
-        activeCount: metaRes.data?.activeCount,
-      })
-      return items.value
-    } finally {
-      loading.value = false
-    }
+    if (fetchPromise) return fetchPromise
+    fetchPromise = (async () => {
+      loading.value = true
+      try {
+        const [listRes, metaRes] = await Promise.all([
+          http.get('/customers'),
+          http.get('/customers/sync-meta'),
+        ])
+        replaceAll(listRes.data || [], {
+          customersRevision: metaRes.data?.customersRevision,
+          balancesRevision: metaRes.data?.balancesRevision,
+          activeCount: metaRes.data?.activeCount,
+        })
+        return items.value
+      } finally {
+        loading.value = false
+        fetchPromise = null
+      }
+    })()
+    return fetchPromise
   }
 
   async function refreshIfStale({ force = false } = {}) {

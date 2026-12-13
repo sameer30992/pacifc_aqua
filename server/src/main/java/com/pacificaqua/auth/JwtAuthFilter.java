@@ -36,10 +36,20 @@ public class JwtAuthFilter extends OncePerRequestFilter {
       try {
         Claims claims = jwtService.parse(token);
         if (jwtService.isAccess(claims)) {
-          UserPrincipal principal = (UserPrincipal) userDetailsService.loadById(jwtService.userId(claims));
-          var auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
-          auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-          SecurityContextHolder.getContext().setAuthentication(auth);
+          // Prefer claims-based principal (no DB). Fall back for older tokens missing claims.
+          UserPrincipal principal;
+          try {
+            principal = UserPrincipal.fromAccessClaims(claims);
+          } catch (Exception ex) {
+            principal = (UserPrincipal) userDetailsService.loadById(jwtService.userId(claims));
+          }
+          if (!principal.isEnabled()) {
+            SecurityContextHolder.clearContext();
+          } else {
+            var auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(auth);
+          }
         }
       } catch (Exception ignored) {
         SecurityContextHolder.clearContext();

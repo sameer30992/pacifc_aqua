@@ -25,9 +25,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CustomerService {
+  private static final long SYNC_META_CACHE_TTL_MS = 3_000L;
+  private static final long FULL_LIST_CACHE_TTL_MS = 10_000L;
+
   private final CustomerRepository customers;
   private final VisitRepository visits;
   private final AvatarStorageService avatars;
+
+  private final Object syncMetaLock = new Object();
+  private volatile CustomerSyncMeta cachedSyncMeta;
+  private volatile long cachedSyncMetaAtMs;
+
+  private final Object fullListLock = new Object();
+  private volatile List<CustomerResponse> cachedFullList;
+  private volatile long cachedFullListAtMs;
 
   public CustomerService(
       CustomerRepository customers, VisitRepository visits, AvatarStorageService avatars) {
@@ -38,6 +49,36 @@ public class CustomerService {
 
   @Transactional(readOnly = true)
   public CustomerSyncMeta syncMeta() {
+    long now = System.currentTimeMillis();
+    CustomerSyncMeta hit = cachedSyncMeta;
+    if (hit != null && now - cachedSyncMetaAtMs < SYNC_META_CACHE_TTL_MS) {
+      return hit;
+    }
+    synchronized (syncMetaLock) {
+      now = System.currentTimeMillis();
+      hit = cachedSyncMeta;
+      if (hit != null && now - cachedSyncMetaAtMs < SYNC_META_CACHE_TTL_MS) {
+        return hit;
+      }
+      CustomerSyncMeta built = loadSyncMeta();
+      cachedSyncMeta = built;
+      cachedSyncMetaAtMs = now;
+      return built;
+    }
+  }
+
+  private CustomerSyncMeta loadSyncMeta() {
+    List<Object[]> rows = customers.syncMetaRow();
+    if (rows != null && !rows.isEmpty() && rows.get(0) != null) {
+      Object[] row = rows.get(0);
+      Instant customersRevision = toInstant(row[0]);
+      Instant balancesRevision = toInstant(row[1]);
+      long activeCount = row[2] == null ? 0L : ((Number) row[2]).longValue();
+      return new CustomerSyncMeta(
+          customersRevision != null ? customersRevision : Instant.EPOCH,
+          balancesRevision != null ? balancesRevision : Instant.EPOCH,
+          activeCount);
+    }
     Instant customersRevision = customers.maxActiveUpdatedAt();
     Instant balancesRevision = visits.maxActiveUpdatedAt();
     return new CustomerSyncMeta(
@@ -48,9 +89,32 @@ public class CustomerService {
 
   @Transactional(readOnly = true)
   public List<CustomerResponse> list(String q, String balanceFilter) {
-    List<Customer> list = customers.searchActive(blank(q));
+    boolean fullCatalog = blank(q) == null && isAllBalance(balanceFilter);
+    if (fullCatalog) {
+      long now = System.currentTimeMillis();
+      List<CustomerResponse> hit = cachedFullList;
+      if (hit != null && now - cachedFullListAtMs < FULL_LIST_CACHE_TTL_MS) {
+        return hit;
+      }
+      synchronized (fullListLock) {
+        now = System.currentTimeMillis();
+        hit = cachedFullList;
+        if (hit != null && now - cachedFullListAtMs < FULL_LIST_CACHE_TTL_MS) {
+          return hit;
+        }
+        List<CustomerResponse> built = buildList(null, null);
+        cachedFullList = built;
+        cachedFullListAtMs = now;
+        return built;
+      }
+    }
+    return buildList(blank(q), blank(balanceFilter));
+  }
+
+  private List<CustomerResponse> buildList(String q, String balanceFilter) {
+    List<Customer> list = customers.searchActive(q);
     // Full-list / autosuggest path: one GROUP BY for all dues (avoid huge IN lists).
-    Map<Long, BigDecimal> dueByCustomer = sumDueForList(list, blank(q) == null);
+    Map<Long, BigDecimal> dueByCustomer = sumDueForList(list, q == null);
     return list.stream()
         .map(c -> toListDto(c, dueByCustomer.getOrDefault(c.getId(), BigDecimal.ZERO)))
         .filter(c -> {
@@ -60,6 +124,13 @@ public class CustomerService {
           return true;
         })
         .toList();
+  }
+
+  private void bustListCaches() {
+    cachedFullList = null;
+    cachedFullListAtMs = 0L;
+    cachedSyncMeta = null;
+    cachedSyncMetaAtMs = 0L;
   }
 
   @Transactional(readOnly = true)
@@ -104,6 +175,7 @@ public class CustomerService {
     apply(c, req);
     c.setStatus(EntityStatus.ACTIVE);
     Customer saved = customers.save(c);
+    bustListCaches();
     return toDto(saved, BigDecimal.ZERO);
   }
 
@@ -112,6 +184,7 @@ public class CustomerService {
     Customer c = customers.findById(id).orElseThrow(() -> ApiException.notFound("Customer not found"));
     apply(c, req);
     Customer saved = customers.save(c);
+    bustListCaches();
     return toDto(saved, visits.sumBalanceByCustomer(saved.getId()));
   }
 
@@ -120,6 +193,7 @@ public class CustomerService {
     Customer c = customers.findById(id).orElseThrow(() -> ApiException.notFound("Customer not found"));
     c.setStatus(EntityStatus.INACTIVE);
     customers.save(c);
+    bustListCaches();
   }
 
   private void apply(Customer c, CustomerRequest req) {
@@ -185,5 +259,17 @@ public class CustomerService {
 
   private static String blank(String s) {
     return s == null || s.isBlank() ? null : s.trim();
+  }
+
+  private static boolean isAllBalance(String balanceFilter) {
+    return balanceFilter == null || balanceFilter.isBlank() || "all".equalsIgnoreCase(balanceFilter);
+  }
+
+  private static Instant toInstant(Object value) {
+    if (value == null) return null;
+    if (value instanceof Instant i) return i;
+    if (value instanceof java.sql.Timestamp ts) return ts.toInstant();
+    if (value instanceof java.util.Date d) return d.toInstant();
+    return Instant.parse(String.valueOf(value));
   }
 }

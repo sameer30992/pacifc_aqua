@@ -48,10 +48,11 @@ function inr(n) {
 async function load() {
   loading.value = true
   try {
-    const { data } = await http.get('/visits', { params: { page: 0, size: 100 } })
-    const items = data?.content || data?.items || []
-    visit.value = items.find((v) => String(v.id) === String(route.params.id)) || null
+    const { data } = await http.get(`/visits/${route.params.id}`)
+    visit.value = data || null
     amount.value = Number(visit.value?.balance || 0)
+  } catch {
+    visit.value = null
   } finally {
     loading.value = false
   }

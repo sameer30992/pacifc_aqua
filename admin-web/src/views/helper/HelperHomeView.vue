@@ -10,6 +10,7 @@ import { useCustomersStore } from '@/stores/customers'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import ProductQtyPills from '@/components/ProductQtyPills.vue'
 import FieldSkeleton from '@/components/FieldSkeleton.vue'
+import SwipeDismissBanner from '@/components/SwipeDismissBanner.vue'
 import { onProductIconError, productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
@@ -119,8 +120,7 @@ function visitMoneyHint(v) {
 async function loadHome() {
   homeLoading.value = true
   try {
-  await trip.refreshFromServer()
-  await inbox.refresh()
+  // Trip/customers/orders are warmed by HelperLayout — only home-specific data here.
   try {
     const { data } = await http.get('/products', { params: { activeOnly: true } })
     Object.keys(productById).forEach((k) => delete productById[k])
@@ -146,7 +146,7 @@ async function loadHome() {
   }
   try {
     const from = todayKey()
-    const { data } = await http.get('/visits', { params: { from, to: from, page: 0, size: 100 } })
+    const { data } = await http.get('/visits', { params: { from, to: from, page: 0, size: 20 } })
     const items = data?.content || data?.items || []
     stats.value.visits = items.length
     stats.value.empties = items.reduce(
@@ -247,15 +247,15 @@ async function openQueueSheet() {
   if (trip.state !== 'loaded' || !trip.rollingId) return
   showQueueSheet.value = true
   queueLoading.value = true
-  customersStore.ensureLoaded().catch(() => {})
   try {
-    const [rollingRes, ordersRes] = await Promise.all([
-      http.get(`/rollings/${trip.rollingId}`),
-      http.get('/orders/mine').catch(() => ({ data: [] })),
-    ])
-    queueStops.value = Array.isArray(rollingRes.data?.stops) ? rollingRes.data.stops : []
+    const { data } = await http.get(`/rollings/${trip.rollingId}`)
+    queueStops.value = Array.isArray(data?.stops) ? data.stops : []
+    // Prefer already-warmed inbox; force refresh only if empty.
+    if (!inbox.orders?.length) {
+      await inbox.refresh().catch(() => {})
+    }
     const byCustomer = {}
-    for (const o of ordersRes.data || []) {
+    for (const o of inbox.orders || []) {
       const id = Number(o.customerId)
       if (!id) continue
       const prev = byCustomer[id]
@@ -276,7 +276,6 @@ function closeQueueSheet() {
 }
 
 onMounted(async () => {
-  customersStore.ensureLoaded().catch(() => {})
   await loadHome()
 })
 </script>
@@ -442,7 +441,13 @@ onMounted(async () => {
       <button type="button" class="full-btn" style="margin-top: 0" @click="primaryAction">{{ primaryLabel }}</button>
     </div>
 
-    <div v-if="inbox.latestUnread" class="home-order-toast" @click="router.push({ name: 'helper-orders' })">
+    <SwipeDismissBanner
+      v-if="inbox.latestUnread"
+      class="home-order-toast"
+      :reset-key="inbox.latestUnread.id"
+      @dismiss="inbox.markSeenId(inbox.latestUnread.id)"
+      @click="router.push({ name: 'helper-orders' })"
+    >
       <PersonAvatar
         type="customer"
         :name="inbox.latestUnread.customerName || 'Customer'"
@@ -468,7 +473,7 @@ onMounted(async () => {
         }}</small>
       </div>
       <button type="button" class="btn-mini" @click.stop="router.push({ name: 'helper-orders' })">{{ t('viewOrder') }}</button>
-    </div>
+    </SwipeDismissBanner>
 
     <div class="list-card">
       <div class="list-card-head"><span>{{ t('recentVisits') }}</span></div>

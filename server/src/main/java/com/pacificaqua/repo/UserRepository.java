@@ -17,6 +17,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
   @Query("""
       select u from User u
+      where u.phone = :identity
+         or lower(coalesce(u.email, '')) = lower(:identity)
+      """)
+  Optional<User> findByPhoneOrEmail(@Param("identity") String identity);
+
+  @Query("""
+      select u from User u
       where (:q is null or :q = '' or lower(u.name) like lower(concat('%', :q, '%'))
          or u.phone like concat('%', :q, '%')
          or lower(coalesce(u.email, '')) like lower(concat('%', :q, '%')))

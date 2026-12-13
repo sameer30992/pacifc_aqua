@@ -105,7 +105,7 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  /** Restore session from HttpOnly cookie via /auth/me */
+  /** Restore session (cookies and/or Bearer). http client refreshes on 401 /auth/me. */
   async function bootstrap() {
     if (bootstrapped.value) return isLoggedIn.value
     bootstrapped.value = true
@@ -125,6 +125,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
       return true
     } catch {
+      // Only clear when refresh also failed (interceptor already tried).
       clearSession()
       return false
     }

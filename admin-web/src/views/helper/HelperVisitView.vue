@@ -90,9 +90,30 @@ const vanStockByProductId = computed(() => {
   return map
 })
 
-const vanProducts = computed(() =>
-  products.value.filter((p) => vanStockByProductId.value.has(Number(p.id))),
-)
+/** Prefer catalog rows; fall back to trip line so van SKUs stay pickable if inactive/missing. */
+const vanProducts = computed(() => {
+  const byId = new Map(products.value.map((p) => [Number(p.id), p]))
+  const out = []
+  for (const [pid] of vanStockByProductId.value) {
+    const catalog = byId.get(pid)
+    if (catalog) {
+      out.push(catalog)
+      continue
+    }
+    const line = (trip.lines || []).find((l) => Number(l.productId) === pid)
+    out.push({
+      id: pid,
+      name: line?.productName || `Product #${pid}`,
+      productName: line?.productName,
+      defaultRate: 0,
+      rate: 0,
+      unit: '',
+      category: '',
+      imagePath: null,
+    })
+  }
+  return out
+})
 
 const availableProducts = computed(() =>
   vanProducts.value.filter((p) => canPickProduct(p)),
@@ -121,6 +142,13 @@ function pickerStockLabel(p) {
 const addProductLabel = computed(() =>
   lines.value.length ? `＋ ${t('addAnotherProduct')}` : `＋ ${t('addProduct')}`,
 )
+
+/** Empty-state copy: never say “tap below” when the add button is disabled. */
+const productsEmptyHint = computed(() => {
+  if (availableProducts.value.length) return t('noProductsYet')
+  if (!vanProducts.value.length) return t('noVanProducts')
+  return t('noStockLeft')
+})
 
 const customerDue = computed(() =>
   Number(displayCustomer.value?.outstanding ?? displayCustomer.value?.due ?? 0),
@@ -226,7 +254,6 @@ function telHref(phone) {
 }
 
 function openPicker() {
-  if (!availableProducts.value.length) return
   showPicker.value = true
 }
 
@@ -560,17 +587,24 @@ async function saveVisit() {
       </div>
 
       <p v-if="!lines.length" class="muted add-bill-empty">
-        {{ t('noProductsYet') }}
+        {{ productsEmptyHint }}
       </p>
 
       <button
-        v-if="availableProducts.length"
         type="button"
         class="btn btn-ghost btn-sm add-prod-btn"
+        :disabled="!availableProducts.length"
         @click="openPicker"
       >
         {{ addProductLabel }}
       </button>
+      <p
+        v-if="lines.length && !availableProducts.length"
+        class="muted"
+        style="margin: 0.45rem 0 0; font-size: 0.72rem; text-align: center"
+      >
+        {{ vanProducts.length ? t('noStockLeft') : t('noVanProducts') }}
+      </p>
     </div>
 
     <div class="deliver-pay">

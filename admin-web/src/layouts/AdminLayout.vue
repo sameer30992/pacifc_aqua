@@ -83,9 +83,9 @@ function onTipFocusOut(e) {
 }
 
 onMounted(() => {
-  // Warm browser caches; force helpers so profile name edits from field app show up.
+  // Warm shared caches once for the admin shell (children should not re-fetch on mount).
   customersStore.ensureLoaded().catch(() => {})
-  helpersStore.ensureLoaded({ force: true }).catch(() => {})
+  helpersStore.ensureLoaded().catch(() => {})
   document.addEventListener('pointerover', onTipPointerOver, true)
   document.addEventListener('pointerout', onTipPointerOut, true)
   document.addEventListener('focusin', onTipFocusIn)
@@ -178,6 +178,14 @@ const navAll = [
     tip: 'Database backups',
     adminOnly: true,
     icon: '<path d="M6.5 7.5h11v3.2H6.5zM6.5 13.2h11v3.2H6.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4.8v2.7M15 4.8v2.7M9 16.4v2.8M15 16.4v2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  },
+  {
+    name: 'field-app',
+    code: 'Field app',
+    desc: 'QR · APK download',
+    tip: 'Share field APK via QR',
+    adminOnly: true,
+    icon: '<rect x="4.5" y="4.5" width="6.2" height="6.2" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.3" y="4.5" width="6.2" height="6.2" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4.5" y="13.3" width="6.2" height="6.2" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.3 13.3h2.2v2.2H13.3zM17.3 13.3h2.2v2.2H17.3zM13.3 17.3h2.2v2.2H13.3zM17.3 17.3h2.2v2.2H17.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   },
   {
     name: 'profile',

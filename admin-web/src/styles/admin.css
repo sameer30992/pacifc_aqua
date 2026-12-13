@@ -9262,6 +9262,22 @@ body:has(.new-order-modal) {
   margin-top: 0;
 }
 
+/* Swipe-to-dismiss shell (Android-like notification) */
+.swipe-dismiss {
+  will-change: transform, opacity;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.swipe-dismiss.is-dragging {
+  cursor: grabbing;
+}
+
+.swipe-dismiss.is-leaving {
+  pointer-events: none;
+}
+
 /* Glass toast (mobile top) */
 .glass-toast {
   position: absolute;

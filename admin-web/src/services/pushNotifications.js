@@ -54,9 +54,20 @@ function applyForegroundPush(notification) {
  * Register FCM token with API (Android field APK). No-op in browser.
  * @param {{ onOpenOrders?: () => void }} [opts]
  */
+function pushEnabled() {
+  // Without android/app/google-services.json, Capacitor PushNotifications.register()
+  // throws on a native thread and kills the whole APK (FirebaseApp not initialized).
+  const flag = String(import.meta.env.VITE_PUSH_ENABLED || '').toLowerCase()
+  return flag === '1' || flag === 'true' || flag === 'yes'
+}
+
 export async function startPushNotifications(opts = {}) {
   if (!isFieldTarget() && !isNativeShell()) return
   if (!Capacitor.isNativePlatform()) return
+  if (!pushEnabled()) {
+    console.info('[push] skipped — set VITE_PUSH_ENABLED=true and add google-services.json')
+    return
+  }
   if (started) return
   started = true
 

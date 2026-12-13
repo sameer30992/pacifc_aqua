@@ -17,6 +17,7 @@ import {
 } from '@/services/appUpdate'
 import PaAvatar from '@/components/PaAvatar.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import SwipeDismissBanner from '@/components/SwipeDismissBanner.vue'
 
 const isNative = isNativeShell() || document.body.classList.contains('is-native')
 
@@ -65,6 +66,18 @@ const syncClass = computed(() => {
   if (s === 'done') return 'is-done'
   return 'is-idle' // CSS hides cloud when nothing pending
 })
+
+function dismissGlassToast() {
+  clearTimeout(toastTimer)
+  toast.value.open = false
+}
+
+function onGlassToastClick() {
+  if (toast.value.address || toast.value.products || toast.value.name) {
+    dismissGlassToast()
+    router.push({ name: 'helper-orders' })
+  }
+}
 
 function showGlassToast(title, sub = '', kind = 'is-success', extra = {}) {
   toast.value = {
@@ -153,7 +166,8 @@ async function retrySync() {
 }
 
 function onFocusRefresh() {
-  inbox.refresh()
+  // Throttled inside store — avoid mine stampede on WebView resume.
+  inbox.refresh().catch(() => {})
   if (navigator.onLine) sync.flush()
 }
 
@@ -198,9 +212,12 @@ watch(
 )
 
 onMounted(async () => {
-  customersStore.ensureLoaded().catch(() => {})
-  await trip.refreshFromServer()
-  await inbox.refresh()
+  // Single field boot warm-up — child views must not re-fetch these on mount.
+  await Promise.all([
+    customersStore.ensureLoaded().catch(() => {}),
+    trip.refreshFromServer().catch(() => {}),
+    inbox.refresh({ force: true }).catch(() => {}),
+  ])
   ordersReady = true
   connectOrderNotifications(auth.user?.id)
   startPushNotifications({
@@ -294,12 +311,14 @@ watch(
         <router-view />
       </div>
 
-      <div
+      <SwipeDismissBanner
         v-if="toast.open"
         class="glass-toast"
         :class="[toast.kind, { 'is-rich': toast.photo || toast.address || toast.products }]"
         role="status"
-        @click="(toast.address || toast.products || toast.name) && router.push({ name: 'helper-orders' })"
+        :reset-key="`${toast.title}|${toast.sub}|${toast.kind}`"
+        @dismiss="dismissGlassToast"
+        @click="onGlassToastClick"
       >
         <PersonAvatar
           v-if="toast.photo || toast.name"
@@ -315,7 +334,7 @@ watch(
           <small v-if="toast.address" class="glass-toast-addr">{{ toast.address }}</small>
           <small v-if="toast.products" class="glass-toast-prods">{{ toast.products }}</small>
         </div>
-      </div>
+      </SwipeDismissBanner>
 
       <div v-if="sheet.open" class="bottom-sheet">
         <div class="bottom-sheet-backdrop" @click="closeSheet" />

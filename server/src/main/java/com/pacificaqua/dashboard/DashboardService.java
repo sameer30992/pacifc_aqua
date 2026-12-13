@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DashboardService {
   private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
-  private static final long CACHE_TTL_MS = 5_000L;
+  private static final long CACHE_TTL_MS = 45_000L;
 
   private final VisitRepository visits;
   private final UserRepository users;

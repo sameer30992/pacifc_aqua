@@ -2263,6 +2263,60 @@ body.field-target .login-screen .btn-primary {
   }
 }
 
+/* Plant load — Android-style indeterminate progress */
+.field-app .plant-load-busy-card {
+  min-width: min(16.5rem, 78vw);
+  align-items: stretch;
+  gap: 0.85rem;
+  padding: 1.15rem 1.25rem 1.2rem;
+}
+
+.field-app .plant-load-busy-title {
+  margin: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 750;
+  color: var(--ink, #1e1a2e);
+}
+
+.field-app .plant-load-progress {
+  position: relative;
+  height: 0.28rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(124, 108, 240, 0.16);
+}
+
+.field-app .plant-load-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #9b8cf5, #7c6cf0 45%, #5b4fd0);
+  animation: plantLoadBar 1.15s ease-in-out infinite;
+}
+
+.field-app .plant-load-progress--cta {
+  margin: 0 0 0.55rem;
+  height: 0.32rem;
+}
+
+.field-app .plant-load-cta .full-btn:disabled {
+  opacity: 0.72;
+}
+
+@keyframes plantLoadBar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
 .field-app .helper-home .home-day {
   margin: 0 0 0.55rem;
   font-size: 0.78rem;

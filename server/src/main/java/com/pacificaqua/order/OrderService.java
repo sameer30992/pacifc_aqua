@@ -121,7 +121,8 @@ public class OrderService {
     List<OrderStatus> statuses = status == null
         ? List.of(OrderStatus.PENDING, OrderStatus.DELAYED)
         : List.of(status);
-    return toDtoList(orders.findByHelperIdAndStatusInOrderByScheduledAtAsc(helperId, statuses));
+    // Field inbox uses customer-store outstanding; skip balance GROUP BY here.
+    return toDtoList(orders.findByHelperIdAndStatusInOrderByScheduledAtAsc(helperId, statuses), false);
   }
 
   @Transactional(readOnly = true)
@@ -427,6 +428,10 @@ public class OrderService {
   }
 
   private List<OrderResponse> toDtoList(List<Order> list) {
+    return toDtoList(list, true);
+  }
+
+  private List<OrderResponse> toDtoList(List<Order> list, boolean includeOutstanding) {
     if (list == null || list.isEmpty()) {
       return List.of();
     }
@@ -445,7 +450,8 @@ public class OrderService {
     Map<Long, Customer> customerById = indexById(customers.findAllById(customerIds), Customer::getId);
     Map<Long, User> helperById = indexById(users.findAllById(helperIds), User::getId);
     Map<Long, Product> productById = indexById(products.findAllById(productIds), Product::getId);
-    Map<Long, BigDecimal> dueByCustomer = sumDueByCustomer(customerIds);
+    Map<Long, BigDecimal> dueByCustomer =
+        includeOutstanding ? sumDueByCustomer(customerIds) : Map.of();
 
     return list.stream()
         .map(o -> toDto(o, customerById, helperById, productById, dueByCustomer))

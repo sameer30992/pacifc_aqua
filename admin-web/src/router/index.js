@@ -16,6 +16,12 @@ const routes = [
     meta: { public: true },
   },
   {
+    path: '/get-field-app',
+    name: 'get-field-app',
+    component: () => import('@/views/GetFieldAppView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/signup',
     redirect: { name: 'login' },
   },
@@ -64,6 +70,12 @@ const routes = [
         path: 'backups',
         name: 'backups',
         component: () => import('@/views/BackupsView.vue'),
+        meta: { roles: ['SUPERADMIN', 'ADMIN'] },
+      },
+      {
+        path: 'field-app',
+        name: 'field-app',
+        component: () => import('@/views/FieldAppDownloadView.vue'),
         meta: { roles: ['SUPERADMIN', 'ADMIN'] },
       },
       { path: 'profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },

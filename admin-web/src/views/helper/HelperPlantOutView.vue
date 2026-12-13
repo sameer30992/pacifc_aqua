@@ -150,8 +150,23 @@ async function confirmLoad() {
 </script>
 
 <template>
-  <div class="screen active">
-    <button type="button" class="back-link" @click="router.push({ name: 'helper-home' })">{{ t('home') }}</button>
+  <div class="screen active plant-out" :aria-busy="saving ? 'true' : undefined">
+    <div
+      v-if="saving"
+      class="helper-profile-busy"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div class="helper-profile-busy-card plant-load-busy-card">
+        <p class="plant-load-busy-title">{{ t('loadSaving') }}</p>
+        <div class="plant-load-progress" aria-hidden="true">
+          <span class="plant-load-progress-bar" />
+        </div>
+      </div>
+    </div>
+
+    <button type="button" class="back-link" :disabled="saving" @click="router.push({ name: 'helper-home' })">{{ t('home') }}</button>
     <h2 class="screen-title">{{ t('plantOutTitle') }}</h2>
     <p class="muted" style="margin: -0.35rem 0 0.65rem">
       <template v-if="trip.rollingName">{{ trip.rollingName }} · </template>{{ t('plantOutHint') }}
@@ -177,11 +192,11 @@ async function confirmLoad() {
           </span>
         </div>
         <div class="stepper">
-          <button type="button" @click="adjust(line.productId, -1)">−</button>
+          <button type="button" :disabled="saving" @click="adjust(line.productId, -1)">−</button>
           <strong class="stepper-val">{{ line.qty }}</strong>
           <button
             type="button"
-            :disabled="line.qty >= maxFor(line.productId)"
+            :disabled="saving || line.qty >= maxFor(line.productId)"
             @click="adjust(line.productId, 1)"
           >
             +
@@ -192,6 +207,7 @@ async function confirmLoad() {
           class="line-remove"
           title="Remove"
           :aria-label="`Remove ${line.name}`"
+          :disabled="saving"
           @click="removeLine(line.productId)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -213,7 +229,7 @@ async function confirmLoad() {
       <button
         type="button"
         class="btn btn-ghost btn-sm add-prod-btn"
-        :disabled="!loadableProducts.length"
+        :disabled="saving || !loadableProducts.length"
         @click="openPicker"
       >
         + Add Products
@@ -226,12 +242,15 @@ async function confirmLoad() {
 
     <div class="form-field" style="margin-top: 0.75rem">
       <label>{{ t('plantWitness') }}</label>
-      <input v-model="notes" type="text" placeholder="Optional" />
+      <input v-model="notes" type="text" placeholder="Optional" :disabled="saving" />
     </div>
 
-    <div class="sticky-cta">
-      <button type="button" class="full-btn" :disabled="saving" @click="confirmLoad">
-        {{ saving ? '…' : t('startTrip') }}
+    <div class="sticky-cta plant-load-cta">
+      <div v-if="saving" class="plant-load-progress plant-load-progress--cta" aria-hidden="true">
+        <span class="plant-load-progress-bar" />
+      </div>
+      <button type="button" class="full-btn" :disabled="saving || loading" @click="confirmLoad">
+        {{ saving ? t('loadSaving') : t('startTrip') }}
       </button>
     </div>
     <p class="muted" style="text-align: center; font-size: 0.72rem; margin: 0.45rem 0 0">{{ t('loadRule') }}</p>

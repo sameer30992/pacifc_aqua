@@ -27,6 +27,7 @@ export const useTripStore = defineStore('trip', () => {
   const emptiesInVan = ref(0)
   const startedAt = ref(null)
   const loading = ref(false)
+  let refreshPromise = null
 
   const vanLeftItems = computed(() => {
     // After plant return the van is empty — don't keep showing pre-close leftover.
@@ -211,63 +212,68 @@ export const useTripStore = defineStore('trip', () => {
   }
 
   async function refreshFromServer() {
-    loading.value = true
-    try {
-      const next = await http.get('/rollings/mine/next-stop', {
-        validateStatus: (s) => s === 200 || s === 204,
-      })
-      if (next.status === 200 && next.data && !next.data.message) {
-        applyNextStopPayload(next.data)
-        if (!next.data.openSession) {
-          // No LOADED rolling session — clear stale rolling session id, then fall through
-          // to legacy plant-trip hydrate while keeping rollingId/nextStop for the queue.
-          if (mode.value === 'rolling' && state.value !== 'closed') {
-            tripId.value = null
-            lockUserId.value = null
-            lockUserName.value = ''
+    if (refreshPromise) return refreshPromise
+    refreshPromise = (async () => {
+      loading.value = true
+      try {
+        const next = await http.get('/rollings/mine/next-stop', {
+          validateStatus: (s) => s === 200 || s === 204,
+        })
+        if (next.status === 200 && next.data && !next.data.message) {
+          applyNextStopPayload(next.data)
+          if (!next.data.openSession) {
+            // No LOADED rolling session — clear stale rolling session id, then fall through
+            // to legacy plant-trip hydrate while keeping rollingId/nextStop for the queue.
+            if (mode.value === 'rolling' && state.value !== 'closed') {
+              tripId.value = null
+              lockUserId.value = null
+              lockUserName.value = ''
+            }
+            const plant = await http.get('/plant-trips/mine/open', {
+              validateStatus: (s) => s === 200 || s === 204,
+            })
+            if (plant.status === 200 && plant.data) {
+              applyPlantTrip(plant.data, { keepRolling: true })
+            } else if (state.value === 'closed') {
+              /* keep closed until new trip */
+            } else if (mode.value === 'rolling') {
+              state.value = 'none'
+              lines.value = []
+              mode.value = 'rolling'
+            }
           }
-          const plant = await http.get('/plant-trips/mine/open', {
-            validateStatus: (s) => s === 200 || s === 204,
-          })
-          if (plant.status === 200 && plant.data) {
-            applyPlantTrip(plant.data, { keepRolling: true })
-          } else if (state.value === 'closed') {
-            /* keep closed until new trip */
-          } else if (mode.value === 'rolling') {
+          persist()
+          return
+        }
+
+        // Fallback: legacy plant trip (no rolling assignment)
+        const { data, status } = await http.get('/plant-trips/mine/open', {
+          validateStatus: (s) => s === 200 || s === 204,
+        })
+        mode.value = 'legacy'
+        nextStop.value = null
+        rollingId.value = null
+        rollingName.value = ''
+        lockUserId.value = null
+        lockUserName.value = ''
+        if (status === 204 || !data) {
+          if (state.value === 'loaded') {
+            /* keep closed local until new trip */
+          } else if (state.value !== 'closed') {
             state.value = 'none'
+            tripId.value = null
             lines.value = []
-            mode.value = 'rolling'
           }
+        } else {
+          applyPlantTrip(data, { keepRolling: false })
         }
         persist()
-        return
+      } finally {
+        loading.value = false
+        refreshPromise = null
       }
-
-      // Fallback: legacy plant trip (no rolling assignment)
-      const { data, status } = await http.get('/plant-trips/mine/open', {
-        validateStatus: (s) => s === 200 || s === 204,
-      })
-      mode.value = 'legacy'
-      nextStop.value = null
-      rollingId.value = null
-      rollingName.value = ''
-      lockUserId.value = null
-      lockUserName.value = ''
-      if (status === 204 || !data) {
-        if (state.value === 'loaded') {
-          /* keep closed local until new trip */
-        } else if (state.value !== 'closed') {
-          state.value = 'none'
-          tripId.value = null
-          lines.value = []
-        }
-      } else {
-        applyPlantTrip(data, { keepRolling: false })
-      }
-      persist()
-    } finally {
-      loading.value = false
-    }
+    })()
+    return refreshPromise
   }
 
   async function acquireLock() {
@@ -314,7 +320,10 @@ export const useTripStore = defineStore('trip', () => {
       cashInHand.value = 0
       emptiesInVan.value = 0
       persist()
-      await refreshFromServer()
+      // Queue/next-stop already hydrated by Plant Out mount — avoid a fourth next-stop call.
+      if (!nextStop.value) {
+        await refreshFromServer()
+      }
       return data
     }
 

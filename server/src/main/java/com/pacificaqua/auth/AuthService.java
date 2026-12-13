@@ -43,9 +43,8 @@ public class AuthService {
     String lockKey = identity + "|" + (clientIp == null ? "unknown" : clientIp);
     lockout.assertNotLocked(lockKey);
 
-    User user = users.findByPhone(req.phoneOrEmail().trim())
-        .or(() -> users.findByEmailIgnoreCase(req.phoneOrEmail().trim()))
-        .orElse(null);
+    String rawIdentity = req.phoneOrEmail().trim();
+    User user = users.findByPhoneOrEmail(rawIdentity).orElse(null);
     if (user == null
         || user.getStatus() != UserStatus.ACTIVE
         || !encoder.matches(req.password(), user.getPasswordHash())) {
@@ -163,6 +162,16 @@ public class AuthService {
         user.getEmail(),
         user.getRole(),
         user.getAvatarPath());
+  }
+
+  public static UserDto toDto(UserPrincipal principal) {
+    return new UserDto(
+        principal.getId(),
+        principal.getName(),
+        principal.getPhone(),
+        principal.getEmail(),
+        principal.getRole(),
+        principal.getAvatarPath());
   }
 
   private AuthResponse tokensFor(User user) {

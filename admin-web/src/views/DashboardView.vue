@@ -45,10 +45,7 @@ onMounted(async () => {
   loading.value = true
   error.value = ''
   try {
-    await Promise.all([
-      customersStore.ensureLoaded(),
-      helpersStore.ensureLoaded({ force: true }),
-    ])
+    // Customers/helpers are warmed by AdminLayout — avoid duplicate boot fetches.
     const [{ data }, rollingRes] = await Promise.all([
       http.get('/dashboard/summary'),
       http.get('/rollings').catch(() => ({ data: [] })),

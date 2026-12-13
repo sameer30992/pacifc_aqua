@@ -90,6 +90,17 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
       @Param("rollingId") Long rollingId, @Param("from") Instant from, @Param("to") Instant to);
 
   @Query("""
+      select v.rollingId, v.customerId from Visit v
+      where v.rollingId in :rollingIds
+        and v.visitAt >= :from and v.visitAt < :to
+        and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE
+      """)
+  List<Object[]> findVisitedCustomerIdsForRollings(
+      @Param("rollingIds") Collection<Long> rollingIds,
+      @Param("from") Instant from,
+      @Param("to") Instant to);
+
+  @Query("""
       select v from Visit v
       where v.customerId = :customerId
         and v.status = com.pacificaqua.domain.enums.VisitStatus.ACTIVE

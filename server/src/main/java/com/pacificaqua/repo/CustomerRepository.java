@@ -26,6 +26,18 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
       """)
   long countActive();
 
+  /** One round-trip for sync-meta: customersRevision, balancesRevision, activeCount. */
+  @Query(
+      value =
+          """
+          select
+            (select max(updated_at) from customers where status = 'ACTIVE'),
+            (select max(updated_at) from visits where status = 'ACTIVE'),
+            (select count(*) from customers where status = 'ACTIVE')
+          """,
+      nativeQuery = true)
+  List<Object[]> syncMetaRow();
+
   @Query("""
       select c from Customer c
       where c.status = com.pacificaqua.domain.enums.EntityStatus.ACTIVE
