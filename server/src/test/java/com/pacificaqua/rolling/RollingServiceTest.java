@@ -94,11 +94,33 @@ class RollingServiceTest {
   void listActiveRollings() {
     Rolling r = rolling(1L, RollingType.STANDARD_DAILY);
     when(rollings.findByActiveTrueOrderByNameAsc()).thenReturn(List.of(r));
-    when(stops.findByRollingIdOrderBySortOrderAscIdAsc(1L)).thenReturn(List.of());
-    when(visits.findVisitedCustomerIdsForRolling(eq(1L), any(), any())).thenReturn(List.of());
-    when(sessions.findByRollingIdAndSessionDate(eq(1L), any())).thenReturn(Optional.empty());
-    when(crews.findCrewCandidates(eq(1L), any())).thenReturn(List.of());
-    assertEquals(1, service.list().size());
+    RollingStop s1 = stop(10L, 1L, 20L, 0);
+    RollingStop s2 = stop(11L, 1L, 21L, 1);
+    when(stops.findByRollingIdInOrderByRollingIdAscSortOrderAscIdAsc(any()))
+        .thenReturn(List.of(s1, s2));
+    when(visits.findVisitedCustomerIdsForRollings(any(), any(), any()))
+        .thenReturn(List.<Object[]>of(new Object[] {1L, 20L}));
+    RollingSession session = new RollingSession();
+    session.setRollingId(1L);
+    session.setStatus(RollingSessionStatus.LOADED);
+    when(sessions.findByRollingIdInAndSessionDate(any(), any())).thenReturn(List.of(session));
+    when(crews.findCrewCandidatesForRollings(any(), any()))
+        .thenReturn(List.of(crew(1L, 3L, 8L)));
+    when(users.findAllById(any())).thenReturn(List.of(fieldUser(3L), fieldUser(8L)));
+    var summaries = service.list();
+    assertEquals(1, summaries.size());
+    assertEquals(2, summaries.get(0).stopCount());
+    assertEquals(1, summaries.get(0).doneToday());
+    assertEquals(1, summaries.get(0).pendingToday());
+    assertEquals("LOADED", summaries.get(0).sessionStatus());
+    assertEquals(3L, summaries.get(0).crew().driverUserId());
+    assertEquals(8L, summaries.get(0).crew().helperUserId());
+  }
+
+  @Test
+  void listActiveRollingsEmpty() {
+    when(rollings.findByActiveTrueOrderByNameAsc()).thenReturn(List.of());
+    assertEquals(0, service.list().size());
   }
 
   @Test

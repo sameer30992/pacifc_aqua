@@ -1,46 +1,68 @@
 package com.pacificaqua.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.pacificaqua.domain.enums.UserRole;
 import com.pacificaqua.domain.enums.UserStatus;
 import com.pacificaqua.support.TestFixtures;
+import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 class UserPrincipalTest {
 
   @Test
-  void mapsUserFieldsAndAuthorities() {
-    var user = TestFixtures.user(7L, UserRole.ADMIN);
-    user.setName("Sam");
-    user.setPhone("9000000000");
-    user.setPasswordHash("hash");
-    user.setStatus(UserStatus.ACTIVE);
+  void fromAccessClaimsBuildsPrincipal() {
+    Claims claims = mock(Claims.class);
+    when(claims.getSubject()).thenReturn("42");
+    when(claims.get("name", String.class)).thenReturn("Helper");
+    when(claims.get("phone", String.class)).thenReturn("9000000001");
+    when(claims.get("email", String.class)).thenReturn("h@test.local");
+    when(claims.get("avatarPath", String.class)).thenReturn("/a.jpg");
+    when(claims.get("role", String.class)).thenReturn("HELPER");
+    when(claims.get("status", String.class)).thenReturn("ACTIVE");
 
-    UserPrincipal p = new UserPrincipal(user);
-    assertEquals(7L, p.getId());
-    assertEquals("Sam", p.getName());
-    assertEquals(UserRole.ADMIN, p.getRole());
-    assertEquals("hash", p.getPassword());
-    assertEquals("9000000000", p.getUsername());
+    UserPrincipal p = UserPrincipal.fromAccessClaims(claims);
+    assertEquals(42L, p.getId());
+    assertEquals("Helper", p.getName());
+    assertEquals("9000000001", p.getPhone());
+    assertEquals("h@test.local", p.getEmail());
+    assertEquals("/a.jpg", p.getAvatarPath());
+    assertEquals(UserRole.HELPER, p.getRole());
+    assertEquals(UserStatus.ACTIVE, p.getStatus());
     assertTrue(p.isEnabled());
-    assertTrue(p.isAccountNonLocked());
     assertEquals(
-        1,
-        p.getAuthorities().stream()
-            .filter(a -> a.equals(new SimpleGrantedAuthority("ROLE_ADMIN")))
-            .count());
+        AuthService.toDto(p).email(),
+        "h@test.local");
   }
 
   @Test
-  void inactiveUserLockedAndDisabled() {
-    var user = TestFixtures.user(1L, UserRole.HELPER);
-    user.setStatus(UserStatus.INACTIVE);
+  void fromAccessClaimsDefaultsStatusWhenMissing() {
+    Claims claims = mock(Claims.class);
+    when(claims.getSubject()).thenReturn("7");
+    when(claims.get("name", String.class)).thenReturn("Admin");
+    when(claims.get("phone", String.class)).thenReturn("9999999999");
+    when(claims.get("email", String.class)).thenReturn(null);
+    when(claims.get("avatarPath", String.class)).thenReturn(null);
+    when(claims.get("role", String.class)).thenReturn("ADMIN");
+    when(claims.get("status", String.class)).thenReturn(null);
+
+    UserPrincipal p = UserPrincipal.fromAccessClaims(claims);
+    assertEquals(UserStatus.ACTIVE, p.getStatus());
+    assertEquals(UserRole.ADMIN, p.getRole());
+  }
+
+  @Test
+  void fromUserCopiesFields() {
+    var user = TestFixtures.user(3L, UserRole.ACCOUNTANT);
+    user.setEmail("acc@test.local");
+    user.setAvatarPath("/x.png");
     UserPrincipal p = new UserPrincipal(user);
-    assertFalse(p.isEnabled());
-    assertFalse(p.isAccountNonLocked());
+    assertEquals(3L, p.getId());
+    assertEquals("acc@test.local", p.getEmail());
+    assertEquals("/x.png", p.getAvatarPath());
+    assertEquals(UserRole.ACCOUNTANT, p.getRole());
   }
 }

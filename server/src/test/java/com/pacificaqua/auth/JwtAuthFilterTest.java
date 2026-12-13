@@ -49,14 +49,41 @@ class JwtAuthFilterTest {
     FilterChain chain = mock(FilterChain.class);
 
     Claims claims = mock(Claims.class);
+    when(jwtService.parse("tok")).thenReturn(claims);
+    when(jwtService.isAccess(claims)).thenReturn(true);
+    when(claims.getSubject()).thenReturn("1");
+    when(claims.get("name", String.class)).thenReturn("Admin");
+    when(claims.get("phone", String.class)).thenReturn("9999999999");
+    when(claims.get("email", String.class)).thenReturn("a@test.local");
+    when(claims.get("avatarPath", String.class)).thenReturn(null);
+    when(claims.get("role", String.class)).thenReturn("ADMIN");
+    when(claims.get("status", String.class)).thenReturn("ACTIVE");
+
+    filter.doFilter(req, res, chain);
+    assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(userDetailsService, never()).loadById(anyLong());
+    verify(chain).doFilter(req, res);
+  }
+
+  @Test
+  void bearerFallsBackToDbWhenClaimsIncomplete() throws Exception {
+    MockHttpServletRequest req = new MockHttpServletRequest();
+    req.addHeader(HttpHeaders.AUTHORIZATION, "Bearer tok");
+    MockHttpServletResponse res = new MockHttpServletResponse();
+    FilterChain chain = mock(FilterChain.class);
+
+    Claims claims = mock(Claims.class);
     UserPrincipal principal = TestFixtures.principal(UserRole.ADMIN);
     when(jwtService.parse("tok")).thenReturn(claims);
     when(jwtService.isAccess(claims)).thenReturn(true);
+    when(claims.getSubject()).thenReturn("1");
+    when(claims.get("role", String.class)).thenReturn(null); // forces fromAccessClaims failure
     when(jwtService.userId(claims)).thenReturn(1L);
     when(userDetailsService.loadById(1L)).thenReturn(principal);
 
     filter.doFilter(req, res, chain);
     assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(userDetailsService).loadById(1L);
     verify(chain).doFilter(req, res);
   }
 

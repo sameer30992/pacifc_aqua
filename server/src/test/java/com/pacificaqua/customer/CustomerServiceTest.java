@@ -43,12 +43,27 @@ class CustomerServiceTest {
 
   @Test
   void syncMetaUsesEpochWhenNull() {
+    when(customers.syncMetaRow()).thenReturn(List.of());
     when(customers.maxActiveUpdatedAt()).thenReturn(null);
     when(visits.maxActiveUpdatedAt()).thenReturn(null);
     when(customers.countActive()).thenReturn(3L);
     var meta = service.syncMeta();
     assertEquals(Instant.EPOCH, meta.customersRevision());
     assertEquals(3L, meta.activeCount());
+  }
+
+  @Test
+  void syncMetaUsesNativeRowAndCache() {
+    Instant cust = Instant.parse("2026-01-01T00:00:00Z");
+    Instant bal = Instant.parse("2026-01-02T00:00:00Z");
+    when(customers.syncMetaRow())
+        .thenReturn(List.<Object[]>of(new Object[] {cust, bal, 9L}));
+    var meta = service.syncMeta();
+    assertEquals(cust, meta.customersRevision());
+    assertEquals(bal, meta.balancesRevision());
+    assertEquals(9L, meta.activeCount());
+    // Second call hits in-memory cache (no extra repo traffic required).
+    assertEquals(meta, service.syncMeta());
   }
 
   @Test

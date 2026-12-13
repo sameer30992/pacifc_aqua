@@ -140,12 +140,12 @@ class AuthControllerTest {
   void meReturnsCurrentUser() {
     var user = TestFixtures.user(5L, UserRole.ADMIN);
     TestFixtures.authenticate(user);
-    when(users.findById(5L)).thenReturn(Optional.of(user));
 
     UserDto dto = controller.me();
 
     assertEquals(5L, dto.id());
     assertEquals(UserRole.ADMIN, dto.role());
+    assertEquals(user.getPhone(), dto.phone());
   }
 
   @Test
