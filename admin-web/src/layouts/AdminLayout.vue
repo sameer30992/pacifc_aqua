@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 import PaAvatar from '@/components/PaAvatar.vue'
 import { canEditStaff, canManageStaff, ROLE_LABELS } from '@/utils/rbac'
 
@@ -12,6 +13,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
+const productsStore = useProductsStore()
 const collapsed = ref(false)
 const navOpen = ref(false)
 
@@ -86,6 +88,7 @@ onMounted(() => {
   // Warm shared caches once for the admin shell (children should not re-fetch on mount).
   customersStore.ensureLoaded().catch(() => {})
   helpersStore.ensureLoaded().catch(() => {})
+  productsStore.ensureLoaded().catch(() => {})
   document.addEventListener('pointerover', onTipPointerOver, true)
   document.addEventListener('pointerout', onTipPointerOut, true)
   document.addEventListener('focusin', onTipFocusIn)

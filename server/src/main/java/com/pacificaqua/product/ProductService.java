@@ -32,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ProductService {
   private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
+  private static final long LIST_CACHE_TTL_MS = 30_000L;
+  private static final long PS_CACHE_TTL_MS = 15_000L;
 
   private final ProductRepository products;
   private final StockPurchaseRepository stockPurchases;
@@ -40,6 +42,14 @@ public class ProductService {
 
   @PersistenceContext
   private EntityManager em;
+
+  private final Object listCacheLock = new Object();
+  private volatile List<ProductResponse> cachedActiveList;
+  private volatile long cachedActiveListAtMs;
+  private final Object psCacheLock = new Object();
+  private volatile String cachedPsKey;
+  private volatile PsSummaryResponse cachedPsSummary;
+  private volatile long cachedPsAtMs;
 
   public ProductService(
       ProductRepository products,
@@ -54,10 +64,36 @@ public class ProductService {
 
   @Transactional(readOnly = true)
   public List<ProductResponse> list(boolean activeOnly) {
-    List<Product> list = activeOnly
-        ? products.findByStatusOrderByNameAsc(EntityStatus.ACTIVE)
-        : products.findAllByOrderByNameAsc();
-    return list.stream().map(this::toDto).toList();
+    if (activeOnly) {
+      long now = System.currentTimeMillis();
+      List<ProductResponse> hit = cachedActiveList;
+      if (hit != null && now - cachedActiveListAtMs < LIST_CACHE_TTL_MS) {
+        return hit;
+      }
+      synchronized (listCacheLock) {
+        now = System.currentTimeMillis();
+        hit = cachedActiveList;
+        if (hit != null && now - cachedActiveListAtMs < LIST_CACHE_TTL_MS) {
+          return hit;
+        }
+        List<ProductResponse> built =
+            products.findByStatusOrderByNameAsc(EntityStatus.ACTIVE).stream()
+                .map(this::toDto)
+                .toList();
+        cachedActiveList = built;
+        cachedActiveListAtMs = now;
+        return built;
+      }
+    }
+    return products.findAllByOrderByNameAsc().stream().map(this::toDto).toList();
+  }
+
+  private void bustProductCaches() {
+    cachedActiveList = null;
+    cachedActiveListAtMs = 0L;
+    cachedPsSummary = null;
+    cachedPsKey = null;
+    cachedPsAtMs = 0L;
   }
 
   @Transactional
@@ -74,6 +110,7 @@ public class ProductService {
     if (saved.getStock() != null && saved.getStock() > 0) {
       fifo.recordPurchase(saved, saved.getStock(), null, "Initial stock");
     }
+    bustProductCaches();
     return toDto(saved);
   }
 
@@ -85,6 +122,7 @@ public class ProductService {
     Product saved = products.save(p);
     int newStock = saved.getStock() == null ? 0 : saved.getStock();
     applyStockDelta(saved, oldStock, newStock, null);
+    bustProductCaches();
     return toDto(saved);
   }
 
@@ -96,6 +134,7 @@ public class ProductService {
     p.setStock(stock);
     Product saved = products.save(p);
     applyStockDelta(saved, oldStock, stock, amountPaid);
+    bustProductCaches();
     return toDto(saved);
   }
 
@@ -104,6 +143,7 @@ public class ProductService {
     Product p = products.findById(id).orElseThrow(() -> ApiException.notFound("Product not found"));
     p.setStatus(EntityStatus.DEACTIVATED);
     products.save(p);
+    bustProductCaches();
   }
 
   @Transactional(readOnly = true)
@@ -113,8 +153,12 @@ public class ProductService {
         stockPurchases.findPurchasesInRange(
             range.from(), range.to(), productId, StockPurchaseSource.PURCHASE);
     Map<Long, Product> byId = new HashMap<>();
+    java.util.Set<Long> ids = new java.util.HashSet<>();
     for (StockPurchase sp : rows) {
-      byId.computeIfAbsent(sp.getProductId(), id -> products.findById(id).orElse(null));
+      if (sp.getProductId() != null) ids.add(sp.getProductId());
+    }
+    for (Product p : products.findAllById(ids)) {
+      byId.put(p.getId(), p);
     }
     return rows.stream()
         .map(
@@ -137,6 +181,27 @@ public class ProductService {
 
   @Transactional(readOnly = true)
   public PsSummaryResponse psSummary(String from, String to, Long productId) {
+    String key = String.valueOf(from) + "|" + String.valueOf(to) + "|" + String.valueOf(productId);
+    long now = System.currentTimeMillis();
+    PsSummaryResponse hit = cachedPsSummary;
+    if (hit != null && key.equals(cachedPsKey) && now - cachedPsAtMs < PS_CACHE_TTL_MS) {
+      return hit;
+    }
+    synchronized (psCacheLock) {
+      now = System.currentTimeMillis();
+      hit = cachedPsSummary;
+      if (hit != null && key.equals(cachedPsKey) && now - cachedPsAtMs < PS_CACHE_TTL_MS) {
+        return hit;
+      }
+      PsSummaryResponse built = buildPsSummary(from, to, productId);
+      cachedPsSummary = built;
+      cachedPsKey = key;
+      cachedPsAtMs = now;
+      return built;
+    }
+  }
+
+  private PsSummaryResponse buildPsSummary(String from, String to, Long productId) {
     InstantRange range = parseRange(from, to);
     List<StockPurchase> buys =
         stockPurchases.findPurchasesInRange(

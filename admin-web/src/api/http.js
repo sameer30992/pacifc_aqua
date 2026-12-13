@@ -20,13 +20,42 @@ const http = axios.create({
   headers: clientHeaders,
 })
 
-http.interceptors.request.use((config) => {
+/**
+ * Cap concurrent GETs so the Oracle Micro VM (≈1GB) is not stampeded on boot.
+ * Mutations stay unrestricted.
+ */
+const MAX_PARALLEL_GETS = 3
+let activeGets = 0
+const getWaitQueue = []
+
+function acquireGetSlot() {
+  if (activeGets < MAX_PARALLEL_GETS) {
+    activeGets++
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => getWaitQueue.push(resolve)).then(() => {
+    activeGets++
+  })
+}
+
+function releaseGetSlot() {
+  activeGets = Math.max(0, activeGets - 1)
+  const next = getWaitQueue.shift()
+  if (next) next()
+}
+
+http.interceptors.request.use(async (config) => {
   if (useBearerAuth()) {
     const token = getAccessToken()
     if (token) {
       config.headers = config.headers || {}
       config.headers.Authorization = `Bearer ${token}`
     }
+  }
+  const method = String(config.method || 'get').toLowerCase()
+  if (method === 'get') {
+    config.__paGetSlot = true
+    await acquireGetSlot()
   }
   return config
 })
@@ -64,8 +93,15 @@ async function refreshSession() {
 }
 
 http.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    if (res.config?.__paGetSlot) releaseGetSlot()
+    return res
+  },
   async (error) => {
+    if (error.config?.__paGetSlot && !error.config._paSlotReleased) {
+      error.config._paSlotReleased = true
+      releaseGetSlot()
+    }
     const auth = useAuthStore()
     const status = error.response?.status
     const url = error.config?.url || ''

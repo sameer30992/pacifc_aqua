@@ -12,18 +12,20 @@ import ProductQtyPills from '@/components/ProductQtyPills.vue'
 import TablePager from '@/components/TablePager.vue'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 import { dayRangeParams } from '@/utils/dateRange'
 import { productIcon } from '@/utils/productIcon'
 
 const router = useRouter()
 const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
+const productsStore = useProductsStore()
 const rows = ref([])
 const total = ref(0)
 const totalPages = ref(0)
 const loading = ref(true)
 const error = ref('')
-const products = ref([])
+const products = computed(() => productsStore.list)
 const summary = ref({
   purchasedQty: 0,
   amountPaid: 0,
@@ -210,11 +212,7 @@ const activeTotalPages = computed(() =>
 )
 
 async function loadCatalog() {
-  const [, p] = await Promise.all([
-    helpersStore.ensureLoaded({ force: true }),
-    http.get('/products', { params: { activeOnly: true } }),
-  ])
-  products.value = p.data || []
+  await Promise.all([helpersStore.ensureLoaded(), productsStore.ensureLoaded()])
 }
 
 function onCustomerQueryUpdate(v) {

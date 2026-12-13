@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import http from '@/api/http'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 import { isFieldTarget, useBearerAuth } from '@/utils/appTarget'
 import { clearTokens, setTokens } from '@/utils/tokenStorage'
 import {
@@ -69,6 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       useCustomersStore().clear()
       useHelpersStore().clear()
+      useProductsStore().clear()
     } catch {
       /* pinia may not be ready during early boot */
     }

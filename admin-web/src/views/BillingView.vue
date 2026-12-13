@@ -10,12 +10,14 @@ import TablePager from '@/components/TablePager.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 import { apiErrorMessage } from '@/utils/apiError'
 import { moneyRangeError } from '@/utils/money'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
+const productsStore = useProductsStore()
 
 const GST_RATE = 0.05 // packaged drinking water HSN 2201 · 5%
 const HSN_CODE = '2201'
@@ -25,7 +27,7 @@ const q = ref('')
 const selected = ref(null)
 const ledger = ref(null)
 const bill = ref(null)
-const products = ref([])
+const products = computed(() => productsStore.list)
 const error = ref('')
 
 /** Live customer from store so avatar/name updates after edit elsewhere. */
@@ -617,13 +619,7 @@ function auditActionLabel(action) {
 }
 
 async function ensureProductsLoaded() {
-  if (Array.isArray(products.value) && products.value.length) return
-  try {
-    const { data } = await http.get('/products', { params: { activeOnly: true } })
-    products.value = Array.isArray(data) ? data : []
-  } catch {
-    products.value = []
-  }
+  await productsStore.ensureLoaded()
 }
 
 async function openAdd() {
@@ -1031,12 +1027,11 @@ onMounted(async () => {
   window.addEventListener('scroll', onPeriodMenuReposition, true)
   window.addEventListener('resize', onRowMenuReposition)
   window.addEventListener('scroll', onRowMenuReposition, true)
-  const [p] = await Promise.all([
-    http.get('/products', { params: { activeOnly: true } }),
-    helpersStore.ensureLoaded({ force: true }),
+  await Promise.all([
+    productsStore.ensureLoaded(),
+    helpersStore.ensureLoaded(),
     customersStore.ensureLoaded(),
   ])
-  products.value = Array.isArray(p.data) ? p.data : []
   if (route.query.customerId) {
     const { data } = await http.get(`/customers/${route.query.customerId}`)
     customersStore.upsert(data)

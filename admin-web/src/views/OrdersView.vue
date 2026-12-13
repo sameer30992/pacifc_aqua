@@ -14,13 +14,15 @@ import TablePager from '@/components/TablePager.vue'
 import VisitEntryModal from '@/components/VisitEntryModal.vue'
 import { useCustomersStore } from '@/stores/customers'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 import { productAllowsEmpty } from '@/utils/productEmpty'
 
 const customersStore = useCustomersStore()
 const helpersStore = useHelpersStore()
+const productsStore = useProductsStore()
 const allRows = ref([])
 const loadingOrders = ref(true)
-const products = ref([])
+const products = computed(() => productsStore.list)
 const helpers = computed(() => helpersStore.list)
 
 function customerPerson(o) {
@@ -359,11 +361,7 @@ function closeMenus() {
 }
 
 async function loadCatalog() {
-  const [, p] = await Promise.all([
-    helpersStore.ensureLoaded({ force: true }),
-    http.get('/products', { params: { activeOnly: true } }),
-  ])
-  products.value = p.data || []
+  await Promise.all([helpersStore.ensureLoaded(), productsStore.ensureLoaded()])
 }
 
 function selectCustomer(c) {

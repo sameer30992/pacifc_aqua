@@ -3,11 +3,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import http from '@/api/http'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import { useHelpersStore } from '@/stores/helpers'
+import { useProductsStore } from '@/stores/products'
 
 const helpersStore = useHelpersStore()
+const productsStore = useProductsStore()
 const rows = ref([])
 const summary = ref(null)
-const products = ref([])
+const products = computed(() => productsStore.list)
 const helpers = computed(() => helpersStore.list)
 const showForm = ref(false)
 const error = ref('')
@@ -53,11 +55,7 @@ async function load() {
 }
 
 async function loadMasters() {
-  const [, p] = await Promise.all([
-    helpersStore.ensureLoaded({ force: true }),
-    http.get('/products', { params: { activeOnly: true } }),
-  ])
-  products.value = p.data
+  await Promise.all([helpersStore.ensureLoaded(), productsStore.ensureLoaded()])
   form.helperId = helpers.value[0]?.id || null
   const firstInStock = loadableProducts.value[0]
   form.productId = firstInStock?.id || products.value[0]?.id || null

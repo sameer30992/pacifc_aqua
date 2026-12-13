@@ -21,10 +21,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EmployeeService {
+  private static final long HELPERS_CACHE_TTL_MS = 30_000L;
+
   private final UserRepository users;
   private final PasswordEncoder encoder;
   private final AvatarStorageService avatars;
   private final RbacService rbac;
+
+  private final Object helpersCacheLock = new Object();
+  private volatile List<EmployeeResponse> cachedHelpers;
+  private volatile long cachedHelpersAtMs;
 
   public EmployeeService(
       UserRepository users,
@@ -61,7 +67,28 @@ public class EmployeeService {
   /** Active helpers for order/visit assignment (desk + future mobile). */
   @Transactional(readOnly = true)
   public List<EmployeeResponse> listActiveHelpers() {
-    return users.search(null, UserRole.HELPER, UserStatus.ACTIVE).stream().map(this::toDto).toList();
+    long now = System.currentTimeMillis();
+    List<EmployeeResponse> hit = cachedHelpers;
+    if (hit != null && now - cachedHelpersAtMs < HELPERS_CACHE_TTL_MS) {
+      return hit;
+    }
+    synchronized (helpersCacheLock) {
+      now = System.currentTimeMillis();
+      hit = cachedHelpers;
+      if (hit != null && now - cachedHelpersAtMs < HELPERS_CACHE_TTL_MS) {
+        return hit;
+      }
+      List<EmployeeResponse> built =
+          users.search(null, UserRole.HELPER, UserStatus.ACTIVE).stream().map(this::toDto).toList();
+      cachedHelpers = built;
+      cachedHelpersAtMs = now;
+      return built;
+    }
+  }
+
+  private void bustHelpersCache() {
+    cachedHelpers = null;
+    cachedHelpersAtMs = 0L;
   }
 
   @Transactional
@@ -82,7 +109,9 @@ public class EmployeeService {
     apply(user, req);
     user.setPasswordHash(encoder.encode(raw));
     user.setStatus(UserStatus.ACTIVE);
-    return toDto(users.save(user));
+    EmployeeResponse dto = toDto(users.save(user));
+    bustHelpersCache();
+    return dto;
   }
 
   @Transactional
@@ -112,7 +141,9 @@ public class EmployeeService {
       }
       user.setPasswordHash(encoder.encode(raw));
     }
-    return toDto(users.save(user));
+    EmployeeResponse dto = toDto(users.save(user));
+    bustHelpersCache();
+    return dto;
   }
 
   /** Admin/superadmin sets employee password without knowing the current one. */
@@ -141,7 +172,9 @@ public class EmployeeService {
       }
     }
     user.setStatus(status);
-    return toDto(users.save(user));
+    EmployeeResponse dto = toDto(users.save(user));
+    bustHelpersCache();
+    return dto;
   }
 
   private void apply(User user, EmployeeRequest req) {
