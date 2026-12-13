@@ -49,7 +49,7 @@ class AuthServiceTest {
   @Test
   void loginSuccessAdmin() {
     User user = TestFixtures.user(1L, UserRole.ADMIN);
-    when(users.findByPhone("9999999999")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9999999999")).thenReturn(Optional.of(user));
     when(encoder.matches("admin123", user.getPasswordHash())).thenReturn(true);
 
     var resp = auth.login(new LoginRequest("9999999999", "admin123", "ADMIN", false), "127.0.0.1");
@@ -61,7 +61,7 @@ class AuthServiceTest {
   @Test
   void loginRejectsHelperOnAdmin() {
     User user = TestFixtures.user(2L, UserRole.HELPER);
-    when(users.findByPhone("9000000001")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9000000001")).thenReturn(Optional.of(user));
     when(encoder.matches(anyString(), anyString())).thenReturn(true);
     assertThrows(
         ApiException.class,
@@ -71,7 +71,7 @@ class AuthServiceTest {
   @Test
   void loginRejectsAccountantOnField() {
     User user = TestFixtures.user(3L, UserRole.ACCOUNTANT);
-    when(users.findByPhone("9000000002")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9000000002")).thenReturn(Optional.of(user));
     when(encoder.matches(anyString(), anyString())).thenReturn(true);
     assertThrows(
         ApiException.class,
@@ -80,8 +80,7 @@ class AuthServiceTest {
 
   @Test
   void loginInvalidCredentialsLocks() {
-    when(users.findByPhone("x")).thenReturn(Optional.empty());
-    when(users.findByEmailIgnoreCase("x")).thenReturn(Optional.empty());
+    when(users.findByPhoneOrEmail("x")).thenReturn(Optional.empty());
     assertThrows(
         ApiException.class,
         () -> auth.login(new LoginRequest("x", "bad", "ADMIN", false), "ip"));
@@ -92,7 +91,7 @@ class AuthServiceTest {
   @Test
   void loginInvalidAppMode() {
     User user = TestFixtures.user(1L, UserRole.ADMIN);
-    when(users.findByPhone("9999999999")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9999999999")).thenReturn(Optional.of(user));
     when(encoder.matches(anyString(), anyString())).thenReturn(true);
     assertThrows(
         ApiException.class,
@@ -157,7 +156,7 @@ class AuthServiceTest {
   @Test
   void loginFieldSuccessForHelper() {
     User user = TestFixtures.user(2L, UserRole.HELPER);
-    when(users.findByPhone("9000000002")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9000000002")).thenReturn(Optional.of(user));
     when(encoder.matches("helper123", user.getPasswordHash())).thenReturn(true);
     var resp = auth.login(new LoginRequest("9000000002", "helper123", "FIELD", true), "ip");
     assertEquals(UserRole.HELPER, resp.user().role());
@@ -166,7 +165,7 @@ class AuthServiceTest {
   @Test
   void loginDefaultsToAdminMode() {
     User user = TestFixtures.user(1L, UserRole.ADMIN);
-    when(users.findByPhone("9999999999")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("9999999999")).thenReturn(Optional.of(user));
     when(encoder.matches(anyString(), anyString())).thenReturn(true);
     assertNotNull(auth.login(new LoginRequest("9999999999", "p", null, false), "ip").accessToken());
   }
@@ -174,8 +173,7 @@ class AuthServiceTest {
   @Test
   void loginViaEmail() {
     User user = TestFixtures.user(1L, UserRole.ADMIN);
-    when(users.findByPhone("admin@test.local")).thenReturn(Optional.empty());
-    when(users.findByEmailIgnoreCase("admin@test.local")).thenReturn(Optional.of(user));
+    when(users.findByPhoneOrEmail("admin@test.local")).thenReturn(Optional.of(user));
     when(encoder.matches("admin123", user.getPasswordHash())).thenReturn(true);
     assertEquals(
         UserRole.ADMIN,

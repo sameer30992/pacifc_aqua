@@ -201,12 +201,12 @@ class RollingServiceTest {
     when(sessions.findByRollingIdAndSessionDate(eq(1L), any())).thenReturn(Optional.empty());
     Product p = product(5L, 10);
     when(products.findById(5L)).thenReturn(Optional.of(p));
+    when(products.findAllById(any())).thenReturn(List.of(p));
     when(sessions.save(any(RollingSession.class))).thenAnswer(inv -> {
       RollingSession s = inv.getArgument(0);
       org.springframework.test.util.ReflectionTestUtils.setField(s, "id", 100L);
       return s;
     });
-    when(products.findById(5L)).thenReturn(Optional.of(p));
     var req =
         new LoadSessionRequest(
             LocalDate.now(), "load", List.of(new SessionLineRequest(5L, 4, 0, 0, 0, null)));
@@ -462,7 +462,9 @@ class RollingServiceTest {
     when(rollings.findById(1L)).thenReturn(Optional.of(r));
     when(crews.findCrewCandidates(eq(1L), any())).thenReturn(List.of(crew(1L, 3L, null)));
     when(sessions.findByRollingIdAndSessionDate(eq(1L), any())).thenReturn(Optional.empty());
-    when(products.findById(5L)).thenReturn(Optional.of(product(5L, 1)));
+    Product low = product(5L, 1);
+    when(products.findById(5L)).thenReturn(Optional.of(low));
+    when(products.findAllById(any())).thenReturn(List.of(low));
     var req =
         new LoadSessionRequest(
             LocalDate.now(), null, List.of(new SessionLineRequest(5L, 5, 0, 0, 0, null)));
@@ -482,6 +484,7 @@ class RollingServiceTest {
     when(sessions.findByRollingIdAndSessionDate(eq(1L), any())).thenReturn(Optional.of(session));
     Product p = product(5L, 10);
     when(products.findById(5L)).thenReturn(Optional.of(p));
+    when(products.findAllById(any())).thenReturn(List.of(p));
     when(sessions.save(any(RollingSession.class))).thenAnswer(inv -> inv.getArgument(0));
     var req =
         new LoadSessionRequest(
@@ -509,6 +512,7 @@ class RollingServiceTest {
     when(sessions.findByRollingIdAndSessionDate(eq(1L), any())).thenReturn(Optional.of(session));
     Product p = product(5L, 4);
     when(products.findById(5L)).thenReturn(Optional.of(p));
+    when(products.findAllById(any())).thenReturn(List.of(p));
     when(sessions.save(any(RollingSession.class))).thenAnswer(inv -> inv.getArgument(0));
     when(sessions.saveAndFlush(session)).thenReturn(session);
     var req =
